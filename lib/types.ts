@@ -264,6 +264,50 @@ export type ScoredPlace = {
   reasons: string[];
 };
 
+/** プラン内の1停留所の役割 */
+export type PlanStopRole = "morning" | "lunch" | "afternoon" | "evening";
+
+export const PLAN_STOP_ROLE_LABELS: Record<PlanStopRole, string> = {
+  morning: "午前",
+  lunch: "ランチ",
+  afternoon: "午後",
+  evening: "夕方・帰り前",
+};
+
+export type PlanStop = {
+  order: number;
+  role: PlanStopRole;
+  /** 表示用開始時刻（例: 10:00） */
+  startLabel: string;
+  /** 表示用終了時刻（例: 12:00） */
+  endLabel: string;
+  place: Place;
+  /** 直前の地点（または拠点）からの移動分 */
+  travelFromPreviousMinutes: number;
+  tip: string;
+};
+
+/** 半日〜終日の自動生成プラン（共有可能なスナップショット） */
+export type DayPlan = {
+  title: string;
+  summary: string;
+  duration: Duration;
+  home: HomeBase;
+  choices: SessionChoices;
+  weather: WeatherSnapshot | null;
+  stops: PlanStop[];
+  createdAt: string;
+  /** 生成手段（未指定時は rules） */
+  generatedBy?: "rules" | "gemini" | "claude";
+  /** AI 利用時のモデル名など（表示用・任意） */
+  model?: string;
+};
+
+/** KV に保存する共有プラン（閲覧専用） */
+export type SharedDayPlan = DayPlan & {
+  id: string;
+};
+
 export type VisitRecord = {
   placeId: string;
   placeName: string;

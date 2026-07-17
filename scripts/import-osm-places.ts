@@ -1,5 +1,5 @@
 /**
- * Overpass API から名古屋圏 POI を取得し data/seed-places-osm.json を生成する。
+ * Overpass API から東海・関西 POI を取得し data/seed-places-osm.json を生成する。
  * 実行: npm run import:osm
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +29,10 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
 ];
 const OUT_PATH = join(process.cwd(), "data", "seed-places-osm.json");
-const SEED_PATH = join(process.cwd(), "data", "seed-places-nagoya.json");
+const SEED_PATHS = [
+  join(process.cwd(), "data", "seed-places-nagoya.json"),
+  join(process.cwd(), "data", "seed-places-kansai-tokai.json"),
+];
 
 async function fetchOverpass(query: string): Promise<OsmElement[]> {
   const headers = {
@@ -85,11 +88,13 @@ function main() {
     const deduped = dedupePlaces(mapped);
     console.log(`  after dedupe: ${deduped.length}`);
 
-    const seed = JSON.parse(readFileSync(SEED_PATH, "utf8")) as Place[];
+    const seed = SEED_PATHS.flatMap(
+      (path) => JSON.parse(readFileSync(path, "utf8")) as Place[],
+    );
     const filtered = filterNearSeed(deduped, seed);
     console.log(`  after seed proximity filter: ${filtered.length}`);
 
-    const capped = capFoodPlaces(filtered, 120);
+    const capped = capFoodPlaces(filtered, 220);
     console.log(`  after food cap: ${capped.length}`);
 
     capped.sort((a, b) => a.name.localeCompare(b.name, "ja"));

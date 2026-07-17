@@ -172,7 +172,7 @@ export default function DecidePage() {
           subtitle="自動で取得しています"
           onBack={goBack}
           onNext={goNext}
-          nextLabel="行き先を提案してもらう"
+          nextLabel="プランを自動生成"
         >
           <WeatherStep
             home={home}

@@ -6,7 +6,7 @@ import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 export const metadata: Metadata = {
   title: "週末ナビ｜家族でどこ行く？",
   description:
-    "気分と天気と家族構成をタップするだけで、今週末の行き先を3〜5件提案します。名古屋圏対応。",
+    "気分・天気・家族構成から半日〜終日のプランを自動生成。東海・関西対応。閲覧専用リンクで家族に共有できます。",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

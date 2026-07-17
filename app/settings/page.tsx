@@ -30,12 +30,16 @@ import {
 import { resolveGoogleMapsInput } from "@/lib/googleMapsUrl";
 import type { FamilyProfile, HomeBase } from "@/lib/types";
 
-const NAGOYA_PRESETS: HomeBase[] = [
+const HOME_PRESETS: HomeBase[] = [
   { label: "名古屋駅", lat: 35.1709, lng: 136.8815 },
   { label: "栄", lat: 35.1707, lng: 136.9085 },
   { label: "金山", lat: 35.1432, lng: 136.9008 },
-  { label: "藤が丘", lat: 35.1841, lng: 137.0231 },
   { label: "豊田市駅", lat: 35.0822, lng: 137.1568 },
+  { label: "岐阜駅", lat: 35.4094, lng: 136.757 },
+  { label: "大阪駅", lat: 34.7025, lng: 135.4959 },
+  { label: "京都駅", lat: 34.9858, lng: 135.7588 },
+  { label: "三宮", lat: 34.6937, lng: 135.1955 },
+  { label: "奈良駅", lat: 34.6805, lng: 135.819 },
 ];
 
 export default function SettingsPage() {
@@ -462,10 +466,10 @@ export default function SettingsPage() {
         </div>
 
         <p className="mt-4 text-xs font-medium text-stone-600 dark:text-stone-300">
-          よく使う駅（プリセット）
+          よく使う駅（東海・関西）
         </p>
         <div className="mt-2 grid grid-cols-2 gap-2">
-          {NAGOYA_PRESETS.map((p) => (
+          {HOME_PRESETS.map((p) => (
             <button
               key={p.label}
               type="button"

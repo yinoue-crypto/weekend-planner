@@ -1,19 +1,12 @@
 import type { Place } from "./types";
-import seedData from "@/data/seed-places-nagoya.json";
+import seedNagoya from "@/data/seed-places-nagoya.json";
+import seedKansaiTokai from "@/data/seed-places-kansai-tokai.json";
 import osmData from "@/data/seed-places-osm.json";
 
-const curatedSeed = seedData as Place[];
+const curatedNagoya = seedNagoya as Place[];
+const curatedKansaiTokai = seedKansaiTokai as Place[];
+const curatedSeed = mergePlacesById([...curatedNagoya, ...curatedKansaiTokai]);
 const osmSeed = osmData as Place[];
-
-/** 手入れシード（名古屋圏・高品質） */
-export function getCuratedSeedPlaces(): Place[] {
-  return curatedSeed;
-}
-
-/** 手入れ + OSM 取り込み（id 重複時は手入れ優先） */
-export function getSeedPlaces(): Place[] {
-  return mergePlacesById([...curatedSeed, ...osmSeed]);
-}
 
 function mergePlacesById(places: Place[]): Place[] {
   const ids = new Set<string>();
@@ -26,17 +19,31 @@ function mergePlacesById(places: Place[]): Place[] {
   return result;
 }
 
+/** 手入れシード（東海・関西の厳選スポット） */
+export function getCuratedSeedPlaces(): Place[] {
+  return curatedSeed;
+}
+
+/** 手入れ + OSM 取り込み（id 重複時は手入れ優先） */
+export function getSeedPlaces(): Place[] {
+  return mergePlacesById([...curatedSeed, ...osmSeed]);
+}
+
 const allSeedPlaces = mergePlacesById([...curatedSeed, ...osmSeed]);
 
 export function getPlaceCatalogStats(): {
   total: number;
   curated: number;
   osm: number;
+  curatedNagoya: number;
+  curatedKansaiTokai: number;
 } {
   return {
     total: allSeedPlaces.length,
     curated: curatedSeed.length,
     osm: osmSeed.length,
+    curatedNagoya: curatedNagoya.length,
+    curatedKansaiTokai: curatedKansaiTokai.length,
   };
 }
 

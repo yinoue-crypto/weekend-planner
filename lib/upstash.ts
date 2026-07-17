@@ -50,3 +50,25 @@ export async function kvSet(key: string, value: string): Promise<boolean> {
   });
   return res.ok;
 }
+
+/** SET with expiry (seconds). Returns false if KV is unavailable. */
+export async function kvSetEx(
+  key: string,
+  value: string,
+  ttlSeconds: number,
+): Promise<boolean> {
+  const creds = restCredentials();
+  if (!creds) return false;
+
+  const ttl = Math.max(60, Math.floor(ttlSeconds));
+  const res = await fetch(creds.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${creds.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(["SET", key, value, "EX", ttl]),
+    cache: "no-store",
+  });
+  return res.ok;
+}

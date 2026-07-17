@@ -1,6 +1,7 @@
 # AGENTS.md — 週末ナビ (Weekend Planner)
 
-家族で土日に「どこ行く？」を悩む時間をゼロにする、名古屋圏向けスマホPWA。
+家族で土日に「どこ行く？」を悩む時間をゼロにする、東海・関西向けスマホPWA。
+半日〜終日プランの自動生成と、閲覧専用の共有URLに対応。
 
 ## プロジェクト概要
 
@@ -18,10 +19,12 @@ weekend-planner/
 ├── app/                       # Next.js App Router ページ
 │   ├── page.tsx               # ホーム
 │   ├── decide/page.tsx        # 4ステップウィザード
-│   ├── results/page.tsx       # 提案結果
+│   ├── results/page.tsx       # プラン結果 + 差し替え候補
+│   ├── p/[id]/page.tsx       # 共有プラン（閲覧専用）
 │   ├── favorites/page.tsx     # お気に入り管理
 │   └── settings/page.tsx      # 拠点・家族デフォルト・データ管理
 ├── components/
+│   ├── DayPlanView.tsx        # タイムライン付きプラン表示・共有
 │   ├── PlaceCard.tsx          # 結果カード
 │   ├── WeatherBanner.tsx      # ホーム上部の天気表示
 │   ├── ServiceWorkerRegister.tsx
@@ -30,11 +33,14 @@ weekend-planner/
 │   ├── types.ts               # ★ 全データ型はここに集約
 │   ├── storage.ts             # localStorage CRUD
 │   ├── places.ts              # シードデータ + 拡張マージ
+│   ├── plan.ts                # 半日/終日プラン自動生成
 │   ├── scoring.ts             # フィルタ + スコアリング
 │   ├── weather.ts             # Open-Meteo クライアント
 │   └── googleMapsUrl.ts       # ディープリンク生成 + 共有URLパース
 ├── data/
-│   └── seed-places-nagoya.json # ★ スポット追加はここ
+│   ├── seed-places-nagoya.json
+│   ├── seed-places-kansai-tokai.json
+│   └── seed-places-osm.json
 └── public/
     ├── manifest.json          # PWA
     ├── sw.js                  # Service Worker
@@ -45,12 +51,13 @@ weekend-planner/
 
 | やりたいこと | 触るファイル |
 |--------------|--------------|
-| スポットを増やす | [`data/seed-places-nagoya.json`](data/seed-places-nagoya.json) — 既存形式に揃え、タグは `PlaceTag` 型の語彙のみ |
-| OSM から一括取り込み | `npm run import:osm` → [`data/seed-places-osm.json`](data/seed-places-osm.json)（ルールは [`lib/osmMapping.ts`](lib/osmMapping.ts)） |
+| スポットを増やす | [`data/seed-places-nagoya.json`](data/seed-places-nagoya.json) / [`data/seed-places-kansai-tokai.json`](data/seed-places-kansai-tokai.json) — 既存形式に揃え、タグは `PlaceTag` 型の語彙のみ |
+| OSM から一括取り込み | `npm run import:osm` → [`data/seed-places-osm.json`](data/seed-places-osm.json)（範囲は東海・関西、ルールは [`lib/osmMapping.ts`](lib/osmMapping.ts)） |
 | スコアの重みを調整 | [`lib/scoring.ts`](lib/scoring.ts) の `scorePlace` 関数 |
+| プラン組み立て | [`lib/plan.ts`](lib/plan.ts) の `buildDayPlan` |
 | ウィザードのステップ追加/変更 | [`app/decide/page.tsx`](app/decide/page.tsx) と [`components/wizard/`](components/wizard/) |
 | 気分カテゴリの追加 | [`lib/types.ts`](lib/types.ts) の `Mood` 型 + `MOOD_LABELS` + [`components/wizard/MoodStep.tsx`](components/wizard/MoodStep.tsx) |
-| 拠点プリセットの追加 | [`app/settings/page.tsx`](app/settings/page.tsx) の `NAGOYA_PRESETS` |
+| 拠点プリセットの追加 | [`app/settings/page.tsx`](app/settings/page.tsx) の `HOME_PRESETS` |
 | 天気判定の閾値 | [`lib/weather.ts`](lib/weather.ts) の `shouldPreferIndoor` |
 | PWAのアイコン | [`public/icons/`](public/icons/) |
 
@@ -67,11 +74,9 @@ npm run import:osm     # OSM → seed-places-osm.json（Overpass・数分）
 ## 設計上の制約
 
 - **個人データはリポジトリに入れない**。家族構成・お気に入り・訪問履歴は全て localStorage。
-- **API キーを使う機能は追加しない**。Open-Meteo と Google Maps ディープリンクで完結させる方針。どうしても必要なら Vercel の環境変数経由で。
-- **スマホファースト**。最小タップ高さ 44px、フォントは最低 14px、コンテナは `max-w-md`。
-- **データ型は [`lib/types.ts`](lib/types.ts) に集約**。新規型はここに足してから使う。
-- **localStorage アクセスは [`lib/storage.ts`](lib/storage.ts) 経由**。コンポーネントから直接 `localStorage.getItem` を呼ばない。
-- **端末間同期**: 設定の家族コード → [`lib/familySync.ts`](lib/familySync.ts) / [`app/api/family-sync/route.ts`](app/api/family-sync/route.ts)（要 `KV_REST_API_*`）
+- **API キーを使う機能**は原則避ける。例外として Gemini プラン洗練（`GEMINI_API_KEY`）は Vercel 環境変数経由のみ。セットアップは [`docs/GEMINI_API_SETUP.md`](docs/GEMINI_API_SETUP.md)。
+- **プラン共有（閲覧専用）**: [`app/api/plans/route.ts`](app/api/plans/route.ts) → `/p/[id]`（同じ Upstash Redis）
+- **プラン生成**: ルールベース [`lib/plan.ts`](lib/plan.ts) + 任意で Gemini [`lib/geminiPlan.ts`](lib/geminiPlan.ts) / [`app/api/generate-plan/route.ts`](app/api/generate-plan/route.ts)
 
 ## Cursor Cloud specific instructions
 

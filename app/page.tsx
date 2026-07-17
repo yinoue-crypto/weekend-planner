@@ -66,10 +66,10 @@ export default function HomePage() {
           週末ナビ
         </h1>
         <p className="mt-1 text-sm text-stone-600 dark:text-stone-300">
-          家族でどこ行く？ をタップで決める
+          半日〜終日のプランをタップで自動生成
         </p>
         <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
-          名古屋圏 {catalog.total}スポット（厳選{catalog.curated}・OSM{catalog.osm}）
+          東海・関西 {catalog.total}スポット（厳選{catalog.curated}・OSM{catalog.osm}）
         </p>
       </header>
 
@@ -93,7 +93,7 @@ export default function HomePage() {
           {weekend ? "今日のお出かけを決める" : "次の週末を計画する"}
         </div>
         <div className="mt-1 text-sm opacity-90">
-          {weekend ? "5分以内・タップだけで完了" : "天気と気分で3〜5件提案"}
+          {weekend ? "半日・終日プランを自動で組む" : "天気と気分でプラン自動生成"}
         </div>
       </Link>
 

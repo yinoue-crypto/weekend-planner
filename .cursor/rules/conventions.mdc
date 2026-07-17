@@ -16,7 +16,7 @@ alwaysApply: true
 
 ## スポット追加
 
-- [data/seed-places-nagoya.json](mdc:data/seed-places-nagoya.json) に既存形式で追加する。
+- [data/seed-places-nagoya.json](mdc:data/seed-places-nagoya.json) または [data/seed-places-kansai-tokai.json](mdc:data/seed-places-kansai-tokai.json) に既存形式で追加する。
 - `tags` は [lib/types.ts](mdc:lib/types.ts) の `PlaceTag` 型の語彙のみ使う。勝手に新タグを増やすときは `PlaceTag` 型も拡張すること。
 - `moods` は `Mood` 型の語彙のみ。
 - 緯度経度は Google Maps で右クリック → 座標コピーで取得できる。
@@ -38,7 +38,8 @@ alwaysApply: true
 
 ## やってはいけないこと
 
-- API キーが必要な外部サービスを追加する（Google Places API、有料の地図API など）
+- **API キーが必要な外部サービスを追加する**場合は、必ず Vercel 環境変数経由（例: `GEMINI_API_KEY`）。クライアントにキーを出さない。Google Places など高額APIは安易に入れない。
+- Gemini プラン洗練: [`lib/geminiPlan.ts`](mdc:lib/geminiPlan.ts) / [`docs/GEMINI_API_SETUP.md`](mdc:docs/GEMINI_API_SETUP.md)
 - 個人データを seed JSON に入れる
 - `any` 型の濫用（特に lib/ 配下では避ける）
 - `console.log` を本番コードに残す

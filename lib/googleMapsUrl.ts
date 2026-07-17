@@ -21,6 +21,30 @@ export function googleMapsDirectionsUrl(
   return `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}&travelmode=${travelmode}`;
 }
 
+/**
+ * 複数停留所のルート（waypoints）。Google Maps の dir リンク。
+ * 先頭→経由→最終の順。APIキー不要のディープリンク。
+ */
+export function googleMapsMultiStopUrl(
+  stops: Array<Pick<Place, "lat" | "lng">>,
+  travelmode: "driving" | "walking" | "transit" | "bicycling" = "driving",
+): string | null {
+  if (stops.length < 2) return null;
+  const origin = `${stops[0]!.lat},${stops[0]!.lng}`;
+  const destination = `${stops[stops.length - 1]!.lat},${stops[stops.length - 1]!.lng}`;
+  const via = stops.slice(1, -1);
+  const params = new URLSearchParams({
+    api: "1",
+    origin,
+    destination,
+    travelmode,
+  });
+  if (via.length > 0) {
+    params.set("waypoints", via.map((s) => `${s.lat},${s.lng}`).join("|"));
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
 function decodePlaceName(raw: string): string {
   try {
     return decodeURIComponent(raw.replace(/\+/g, " ")).replace(/\+/g, " ");

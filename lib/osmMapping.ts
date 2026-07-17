@@ -10,13 +10,16 @@ import type {
   PlaceTag,
 } from "./types";
 
-/** 名古屋圏の取得範囲（南,西,北,東） */
-export const NAGOYA_REGION_BBOX = {
-  south: 34.92,
-  west: 136.72,
-  north: 35.38,
-  east: 137.15,
+/** 東海〜関西の取得範囲（南,西,北,東）— Overpass はバッチ分割必須 */
+export const TOKAI_KANSAI_REGION_BBOX = {
+  south: 34.35,
+  west: 134.65,
+  north: 35.55,
+  east: 137.25,
 } as const;
+
+/** @deprecated 互換用エイリアス */
+export const NAGOYA_REGION_BBOX = TOKAI_KANSAI_REGION_BBOX;
 
 export type OsmElement = {
   type: "node" | "way" | "relation";
@@ -31,7 +34,7 @@ const NAME_BLOCK =
   /^(.*)(コンビニ|ATM|ＡＴＭ|駐車場|トイレ|更衣室|券売機|自販機|コインランドリー|ガソリンスタンド|ENEOS|セブン|ローソン|ファミリーマート|ミニストップ|デイリーヤマザキ)(.*)$/i;
 
 /** 分割クエリ（Overpass タイムアウト・接続切れ対策） */
-export function buildOverpassQueries(bbox = NAGOYA_REGION_BBOX): string[] {
+export function buildOverpassQueries(bbox = TOKAI_KANSAI_REGION_BBOX): string[] {
   const { south, west, north, east } = bbox;
   const box = `(${south},${west},${north},${east})`;
   return [
