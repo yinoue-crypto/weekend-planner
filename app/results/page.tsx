@@ -193,14 +193,14 @@ export default function ResultsPage() {
   useEffect(() => {
     if (allRanked.length === 0 || catalogMeta.loading) return;
     const key = allRanked
-      .slice(0, 8)
+      .slice(0, 3)
       .map((s) => s.place.id)
       .join("|");
     if (!key || key === enrichKeyRef.current) return;
     enrichKeyRef.current = key;
 
     const controller = new AbortController();
-    const top = allRanked.slice(0, 8).map((s) => ({
+    const top = allRanked.slice(0, 3).map((s) => ({
       id: s.place.id,
       name: s.place.name,
       lat: s.place.lat,
