@@ -1,12 +1,21 @@
 import type { Place } from "./types";
+import { normalizeFoodCategories } from "./types";
 import seedNagoya from "@/data/seed-places-nagoya.json";
 import seedKansaiTokai from "@/data/seed-places-kansai-tokai.json";
 import osmData from "@/data/seed-places-osm.json";
 
-const curatedNagoya = seedNagoya as Place[];
-const curatedKansaiTokai = seedKansaiTokai as Place[];
+const curatedNagoya = (seedNagoya as Place[]).map(normalizePlaceFood);
+const curatedKansaiTokai = (seedKansaiTokai as Place[]).map(normalizePlaceFood);
 const curatedSeed = mergePlacesById([...curatedNagoya, ...curatedKansaiTokai]);
-const osmSeed = osmData as Place[];
+const osmSeed = (osmData as Place[]).map(normalizePlaceFood);
+
+function normalizePlaceFood(place: Place): Place {
+  if (!place.foodCategories?.length) return place;
+  return {
+    ...place,
+    foodCategories: normalizeFoodCategories(place.foodCategories),
+  };
+}
 
 function mergePlacesById(places: Place[]): Place[] {
   const ids = new Set<string>();

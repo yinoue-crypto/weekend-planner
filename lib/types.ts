@@ -21,81 +21,128 @@ export const MOOD_LABELS: Record<Mood, string> = {
   onsen: "温泉",
 };
 
-/** グルメ検索時の料理ジャンル（飲食店のみに付与） */
+/** グルメ検索時の料理ジャンル（全国標準・飲食店のみに付与） */
 export type FoodCategory =
-  | "miso-katsu"
-  | "hitsumabushi"
-  | "nagoya-meshi"
+  | "japanese"
+  | "sushi"
   | "ramen"
   | "udon-soba"
-  | "sushi"
-  | "izakaya"
+  | "tonkatsu"
   | "yakiniku"
+  | "izakaya"
+  | "seafood"
   | "chinese"
+  | "korean"
   | "italian"
-  | "cafe"
-  | "sweets"
-  | "family"
+  | "french"
+  | "asian"
+  | "indian"
   | "curry"
   | "hamburger"
-  | "seafood";
+  | "pizza"
+  | "okonomiyaki"
+  | "cafe"
+  | "sweets"
+  | "bakery"
+  | "family"
+  | "buffet";
 
 export const FOOD_CATEGORY_LABELS: Record<FoodCategory, string> = {
-  "miso-katsu": "味噌カツ",
-  hitsumabushi: "ひつまぶし",
-  "nagoya-meshi": "きしめん・名古屋めし",
+  japanese: "和食・定食",
+  sushi: "寿司",
   ramen: "ラーメン",
   "udon-soba": "うどん・そば",
-  sushi: "寿司",
-  izakaya: "居酒屋",
+  tonkatsu: "とんかつ・揚げ物",
   yakiniku: "焼肉",
+  izakaya: "居酒屋",
+  seafood: "海鮮・魚介",
   chinese: "中華",
+  korean: "韓国料理",
   italian: "イタリアン",
-  cafe: "カフェ",
-  sweets: "スイーツ",
-  family: "ファミレス",
+  french: "フレンチ",
+  asian: "アジア料理",
+  indian: "インド料理",
   curry: "カレー",
   hamburger: "ハンバーガー",
-  seafood: "海鮮",
+  pizza: "ピザ",
+  okonomiyaki: "お好み焼き・たこ焼き",
+  cafe: "カフェ",
+  sweets: "スイーツ",
+  bakery: "パン・ベーカリー",
+  family: "ファミレス",
+  buffet: "食べ放題・ビュッフェ",
 };
 
+/** UI 表示順（全国どこでも使いやすい並び） */
 export const FOOD_CATEGORY_ORDER: FoodCategory[] = [
-  "miso-katsu",
-  "hitsumabushi",
-  "nagoya-meshi",
+  "japanese",
+  "sushi",
   "ramen",
   "udon-soba",
-  "sushi",
+  "tonkatsu",
   "yakiniku",
   "izakaya",
-  "chinese",
-  "italian",
   "seafood",
+  "chinese",
+  "korean",
+  "italian",
+  "french",
+  "asian",
+  "indian",
   "curry",
   "hamburger",
-  "family",
+  "pizza",
+  "okonomiyaki",
   "cafe",
   "sweets",
+  "bakery",
+  "family",
+  "buffet",
 ];
 
-export const FOOD_CATEGORY_ICONS: Record<FoodCategory, string> = {
-  "miso-katsu": "🐷",
-  hitsumabushi: "🐟",
-  "nagoya-meshi": "🍜",
-  ramen: "🍥",
-  "udon-soba": "🥢",
-  sushi: "🍣",
-  izakaya: "🍶",
-  yakiniku: "🥩",
-  chinese: "🥟",
-  italian: "🍝",
-  cafe: "☕",
-  sweets: "🍰",
-  family: "🍽️",
-  curry: "🍛",
-  hamburger: "🍔",
-  seafood: "🦐",
+/** ウィザードの見出し用グループ */
+export const FOOD_CATEGORY_GROUPS: {
+  title: string;
+  categories: FoodCategory[];
+}[] = [
+  {
+    title: "和食・麺",
+    categories: ["japanese", "sushi", "ramen", "udon-soba", "tonkatsu", "seafood"],
+  },
+  {
+    title: "焼肉・居酒屋",
+    categories: ["yakiniku", "izakaya", "okonomiyaki"],
+  },
+  {
+    title: "世界各国・アジア",
+    categories: ["chinese", "korean", "italian", "french", "asian", "indian", "curry"],
+  },
+  {
+    title: "気軽・カフェ",
+    categories: ["hamburger", "pizza", "cafe", "sweets", "bakery", "family", "buffet"],
+  },
+];
+
+/** 旧名古屋寄せカテゴリ → 全国標準への移行 */
+const LEGACY_FOOD_CATEGORY_MAP: Record<string, FoodCategory> = {
+  "miso-katsu": "tonkatsu",
+  hitsumabushi: "seafood",
+  "nagoya-meshi": "japanese",
 };
+
+export function normalizeFoodCategories(
+  categories: FoodCategory[] | string[] | undefined,
+): FoodCategory[] {
+  if (!categories?.length) return [];
+  const valid = new Set<FoodCategory>(FOOD_CATEGORY_ORDER);
+  const out: FoodCategory[] = [];
+  for (const raw of categories) {
+    const mapped = (LEGACY_FOOD_CATEGORY_MAP[raw] ?? raw) as FoodCategory;
+    if (!valid.has(mapped)) continue;
+    if (!out.includes(mapped)) out.push(mapped);
+  }
+  return out;
+}
 
 export type Duration = "half" | "full";
 export type Budget = "free" | "low" | "medium" | "high";
@@ -228,14 +275,6 @@ export type Place = {
 
 export function isRestaurantPlace(place: Place): boolean {
   return Array.isArray(place.foodCategories) && place.foodCategories.length > 0;
-}
-
-export function normalizeFoodCategories(
-  categories: FoodCategory[] | undefined,
-): FoodCategory[] {
-  if (!categories?.length) return [];
-  const valid = new Set<FoodCategory>(FOOD_CATEGORY_ORDER);
-  return [...new Set(categories.filter((c) => valid.has(c)))];
 }
 
 export type SessionChoices = {

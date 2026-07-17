@@ -1578,7 +1578,7 @@
       "food"
     ],
     "foodCategories": [
-      "miso-katsu"
+      "tonkatsu"
     ],
     "ageMin": "toddler",
     "duration": [
@@ -1609,7 +1609,7 @@
       "food"
     ],
     "foodCategories": [
-      "miso-katsu"
+      "tonkatsu"
     ],
     "duration": [
       "half"
@@ -1637,7 +1637,7 @@
       "food"
     ],
     "foodCategories": [
-      "miso-katsu"
+      "tonkatsu"
     ],
     "duration": [
       "half"
@@ -1666,8 +1666,8 @@
       "food"
     ],
     "foodCategories": [
-      "hitsumabushi",
-      "nagoya-meshi"
+      "seafood",
+      "japanese"
     ],
     "duration": [
       "half"
@@ -1695,7 +1695,7 @@
       "food"
     ],
     "foodCategories": [
-      "hitsumabushi"
+      "seafood"
     ],
     "duration": [
       "half"
@@ -1724,7 +1724,7 @@
     ],
     "foodCategories": [
       "ramen",
-      "nagoya-meshi"
+      "japanese"
     ],
     "duration": [
       "half"
@@ -1814,7 +1814,7 @@
     ],
     "foodCategories": [
       "cafe",
-      "nagoya-meshi"
+      "japanese"
     ],
     "duration": [
       "half"
@@ -1873,7 +1873,7 @@
       "food"
     ],
     "foodCategories": [
-      "nagoya-meshi",
+      "japanese",
       "udon-soba"
     ],
     "duration": [
@@ -1902,7 +1902,7 @@
       "food"
     ],
     "foodCategories": [
-      "nagoya-meshi"
+      "japanese"
     ],
     "duration": [
       "half"
@@ -2172,7 +2172,7 @@
     ],
     "foodCategories": [
       "curry",
-      "nagoya-meshi"
+      "japanese"
     ],
     "duration": [
       "half"
@@ -2377,7 +2377,7 @@
     ],
     "foodCategories": [
       "izakaya",
-      "nagoya-meshi"
+      "japanese"
     ],
     "duration": [
       "half"
@@ -2405,7 +2405,7 @@
       "food"
     ],
     "foodCategories": [
-      "nagoya-meshi",
+      "japanese",
       "udon-soba"
     ],
     "duration": [

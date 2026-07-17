@@ -111,7 +111,10 @@ export default function PlaceCard({
         {(place.foodCategories?.length || place.tags.length) ? (
           <p className="mt-2 text-xs text-muted">
             {[
-              ...(place.foodCategories ?? []).slice(0, 3).map((c) => FOOD_CATEGORY_LABELS[c]),
+              ...(place.foodCategories ?? [])
+                .map((c) => FOOD_CATEGORY_LABELS[c])
+                .filter(Boolean)
+                .slice(0, 3),
               ...place.tags
                 .filter((t) => TAG_LABELS[t])
                 .slice(0, 4)

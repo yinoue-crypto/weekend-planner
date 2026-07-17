@@ -227,22 +227,35 @@ function mapCuisine(cuisine: string): FoodCategory[] {
   const add = (cat: FoodCategory) => {
     if (!out.includes(cat)) out.push(cat);
   };
+
   if (/ramen|ラーメン/.test(c)) add("ramen");
-  if (/sushi|寿司/.test(c)) add("sushi");
-  if (/italian|pizza|イタリア/.test(c)) add("italian");
-  if (/chinese|中華/.test(c)) add("chinese");
+  if (/sushi|寿司|刺身/.test(c)) add("sushi");
+  if (/udon|うどん|そば|soba|きしめん/.test(c)) add("udon-soba");
+  if (/noodle|麺/.test(c) && !out.includes("ramen") && !out.includes("udon-soba")) {
+    add("udon-soba");
+  }
+  if (/tonkatsu|かつ|カツ|味噌カツ|katsu|karaage|唐揚/.test(c)) add("tonkatsu");
+  if (/yakiniku|焼肉|bbq|barbecue/.test(c)) add("yakiniku");
+  if (/izakaya|居酒屋|yakitori|焼鳥/.test(c)) add("izakaya");
+  if (/seafood|魚|海鮮|unagi|鰻|ひつまぶし|あなご/.test(c)) add("seafood");
+  if (/chinese|中華|dumpling|餃子/.test(c)) add("chinese");
+  if (/korean|韓国|bibimbap|キムチ/.test(c)) add("korean");
+  if (/italian|イタリア|pasta|パスタ/.test(c)) add("italian");
+  if (/pizza|ピザ/.test(c)) add("pizza");
+  if (/french|フランス|bistro/.test(c)) add("french");
+  if (/thai|ベトナム|vietnam|asian|アジア|台湾|taiwan/.test(c)) add("asian");
+  if (/indian|インド/.test(c)) add("indian");
   if (/curry|カレー/.test(c)) add("curry");
   if (/burger|ハンバーガ/.test(c)) add("hamburger");
-  if (/cafe|coffee|カフェ|コーヒー/.test(c)) add("cafe");
-  if (/japanese|和食|うどん|そば/.test(c)) add("udon-soba");
-  if (/seafood|魚|海鮮/.test(c)) add("seafood");
-  if (/yakiniku|焼肉/.test(c)) add("yakiniku");
-  if (/izakaya|居酒屋/.test(c)) add("izakaya");
-  if (/miso|味噌/.test(c)) add("miso-katsu");
-  if (/unagi|ひつまぶし|あなご/.test(c)) add("hitsumabushi");
-  if (/noodle|きしめん|名古屋/.test(c)) add("nagoya-meshi");
-  if (/dessert|cake|sweet|スイーツ|甘味/.test(c)) add("sweets");
-  if (out.length === 0) add("family");
+  if (/okonomiyaki|お好み焼き|takoyaki|たこ焼き|もんじゃ/.test(c)) add("okonomiyaki");
+  if (/cafe|coffee|カフェ|コーヒー|tea/.test(c)) add("cafe");
+  if (/dessert|cake|sweet|スイーツ|甘味|ice_cream|パフェ/.test(c)) add("sweets");
+  if (/bakery|パン|bread|サンドイッチ|sandwich/.test(c)) add("bakery");
+  if (/buffet|食べ放題|ビュッフェ|shabu|しゃぶ|sukiyaki/.test(c)) add("buffet");
+  if (/family|ファミレス|食堂|定食|teishoku/.test(c)) add("family");
+  if (/japanese|和食|名古屋|local/.test(c)) add("japanese");
+
+  if (out.length === 0) add("japanese");
   return out;
 }
 
