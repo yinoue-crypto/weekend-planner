@@ -59,101 +59,91 @@ export default function HomePage() {
   }, []);
 
   return (
-    <div className="flex flex-col min-h-screen px-5 pt-6 pb-10 safe-top safe-bottom">
-      <header className="mb-6">
-        <div className="text-sm text-stone-500 dark:text-stone-400">{label}</div>
-        <h1 className="mt-1 text-3xl font-bold text-stone-900 dark:text-stone-100">
-          週末ナビ
-        </h1>
-        <p className="mt-1 text-sm text-stone-600 dark:text-stone-300">
-          半日〜終日のプランをタップで自動生成
+    <div className="flex flex-col min-h-screen">
+      {/* First viewport: one composition */}
+      <section className="relative flex min-h-[100svh] flex-col px-6 pt-8 pb-8 safe-top safe-bottom">
+        <div
+          className="pointer-events-none absolute inset-x-0 top-[18%] h-[42%] opacity-90"
+          aria-hidden
+        >
+          <div className="mx-auto h-full max-w-sm bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.45)_0%,transparent_70%)]" />
+          <div className="absolute inset-x-8 bottom-0 h-px bg-[linear-gradient(90deg,transparent,rgba(19,32,28,0.18),transparent)]" />
+        </div>
+
+        <p className="animate-rise text-xs tracking-[0.18em] uppercase text-muted">
+          {label}
         </p>
-        <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
-          東海・関西 {catalog.total}スポット（厳選{catalog.curated}・OSM{catalog.osm}）
+
+        <div className="relative z-[1] mt-auto mb-auto py-10">
+          <h1 className="animate-rise font-display text-[2.75rem] leading-[1.15] font-semibold text-[var(--ink)] sm:text-5xl">
+            週末ナビ
+          </h1>
+          <p className="animate-rise-delay mt-4 max-w-[16rem] text-[1.05rem] leading-relaxed text-[var(--ink)]">
+            {weekend ? "今日、どこへ行く。" : "次の週末を、決める。"}
+          </p>
+          <p className="animate-rise-delay-2 mt-3 max-w-[18rem] text-sm leading-relaxed text-muted">
+            家族の気分と天気から、半日〜終日のコースを自動で組み立てます。
+          </p>
+
+          <div className="animate-rise-delay-2 mt-10 flex flex-col gap-3">
+            <Link href="/decide" className="btn-primary w-full text-base">
+              {weekend ? "今日のプランをつくる" : "週末のプランをつくる"}
+            </Link>
+            <div className="flex items-center justify-between gap-4 px-1 pt-1">
+              <Link href="/favorites" className="btn-text min-h-11 inline-flex items-center">
+                お気に入り
+                {favoriteCount > 0 ? (
+                  <span className="ml-2 tabular-nums text-muted font-normal">
+                    {favoriteCount}
+                  </span>
+                ) : null}
+              </Link>
+              <Link href="/settings" className="btn-text min-h-11 inline-flex items-center text-[var(--ink-muted)]">
+                設定
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Below fold */}
+      <section className="px-6 pb-12 space-y-8">
+        <div className="animate-fade">
+          <WeatherBanner home={home} />
+        </div>
+
+        <div className="flex items-end justify-between gap-4 border-t border-[var(--line)] pt-8">
+          <div>
+            <p className="text-xs tracking-wider text-muted">カバー範囲</p>
+            <p className="mt-1 font-display text-lg text-[var(--ink)]">東海・関西</p>
+          </div>
+          <p className="text-sm tabular-nums text-muted">
+            {catalog.total.toLocaleString("ja-JP")} spots
+          </p>
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setVisitedOpen((o) => !o)}
+            className="flex w-full min-h-11 items-center justify-between border-b border-[var(--line)] py-4 text-left"
+            aria-expanded={visitedOpen}
+            aria-controls="visited-list-panel"
+          >
+            <span className="font-medium text-[var(--ink)]">行った場所</span>
+            <span className="text-sm tabular-nums text-muted">{visited.length}</span>
+          </button>
+          {visitedOpen ? (
+            <div id="visited-list-panel" className="pt-4 animate-fade">
+              <VisitedList visits={visited} home={home} compact grouped />
+            </div>
+          ) : null}
+        </div>
+
+        <p className="pt-4 text-center text-[11px] tracking-wide text-muted">
+          Weather · Open-Meteo　Map · Google
         </p>
-      </header>
-
-      <div className="mb-6">
-        <WeatherBanner home={home} />
-      </div>
-
-      <Link
-        href="/decide"
-        className={[
-          "block rounded-3xl px-6 py-8 text-center shadow-lg transition-all active:scale-[0.98]",
-          weekend
-            ? "bg-gradient-to-br from-orange-500 to-amber-500 text-white"
-            : "bg-gradient-to-br from-orange-400 to-amber-400 text-white",
-        ].join(" ")}
-      >
-        <div className="text-5xl" aria-hidden>
-          🗺️
-        </div>
-        <div className="mt-3 text-xl font-bold">
-          {weekend ? "今日のお出かけを決める" : "次の週末を計画する"}
-        </div>
-        <div className="mt-1 text-sm opacity-90">
-          {weekend ? "半日・終日プランを自動で組む" : "天気と気分でプラン自動生成"}
-        </div>
-      </Link>
-
-      <nav className="mt-6 grid grid-cols-2 gap-3">
-        <Link
-          href="/favorites"
-          className="relative rounded-2xl bg-white dark:bg-stone-800 border-2 border-stone-200 dark:border-stone-700 px-4 py-5 text-center font-bold text-stone-700 dark:text-stone-200 active:scale-[0.98] min-h-11"
-        >
-          <div className="text-3xl mb-1" aria-hidden>
-            ⭐
-          </div>
-          お気に入り
-          <span className="absolute top-3 right-3 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/50 px-2 py-1 rounded-full">
-            {favoriteCount}件
-          </span>
-        </Link>
-        <button
-          type="button"
-          onClick={() => setVisitedOpen((o) => !o)}
-          className={[
-            "relative rounded-2xl bg-white dark:bg-stone-800 border-2 px-4 py-5 text-center font-bold text-stone-700 dark:text-stone-200 active:scale-[0.98] min-h-11",
-            visitedOpen
-              ? "border-green-400 dark:border-green-600 bg-green-50/50 dark:bg-green-950/20"
-              : "border-stone-200 dark:border-stone-700",
-          ].join(" ")}
-          aria-expanded={visitedOpen}
-          aria-controls="visited-list-panel"
-        >
-          <div className="text-3xl mb-1" aria-hidden>
-            ✨
-          </div>
-          行った！
-          <span className="absolute top-3 right-3 text-xs font-medium text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-950/50 px-2 py-1 rounded-full">
-            {visited.length}件
-          </span>
-        </button>
-      </nav>
-
-      {visitedOpen ? (
-        <section
-          id="visited-list-panel"
-          className="mt-3 rounded-3xl bg-green-50/80 dark:bg-stone-800/80 border-2 border-green-100 dark:border-stone-700 px-4 py-4"
-        >
-          <VisitedList visits={visited} home={home} compact grouped />
-        </section>
-      ) : null}
-
-      <Link
-        href="/settings"
-        className="mt-3 flex items-center justify-center gap-2 rounded-2xl bg-white dark:bg-stone-800 border-2 border-stone-200 dark:border-stone-700 px-4 py-3 font-bold text-stone-700 dark:text-stone-200 active:scale-[0.98] min-h-11"
-      >
-        <span className="text-2xl" aria-hidden>
-          ⚙️
-        </span>
-        設定
-      </Link>
-
-      <div className="mt-auto pt-8 text-center text-xs text-stone-400 dark:text-stone-500">
-        天気: Open-Meteo / 地図: Google Maps
-      </div>
+      </section>
     </div>
   );
 }

@@ -44,12 +44,12 @@ export default function TravelTimeRangeSlider({ transport, value, onChange }: Pr
   const isWideOpen = minMinutes <= min && maxMinutes >= max;
 
   return (
-    <div className="rounded-2xl border-2 border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-4 py-4">
+    <div className="border border-[var(--line)] rounded-[var(--radius-lg)] bg-[color-mix(in_srgb,var(--paper)_75%,transparent)] px-4 py-4">
       <div className="flex items-baseline justify-between gap-2 mb-4">
-        <p className="text-sm font-bold text-stone-700 dark:text-stone-200">
-          📍 {label}何分くらいまで？
+        <p className="text-xs tracking-wider text-muted">
+          {label}の移動時間
         </p>
-        <p className="text-sm font-bold text-orange-600 dark:text-orange-400 tabular-nums text-right">
+        <p className="text-sm font-semibold text-[var(--accent)] tabular-nums text-right">
           {isWideOpen ? (
             "制限なし"
           ) : minMinutes === maxMinutes ? (
@@ -57,9 +57,7 @@ export default function TravelTimeRangeSlider({ transport, value, onChange }: Pr
           ) : (
             <>
               {formatTravelMinutes(minMinutes)}
-              <span className="text-stone-400 dark:text-stone-500 font-normal mx-0.5">
-                〜
-              </span>
+              <span className="text-muted font-normal mx-0.5">〜</span>
               {formatTravelMinutes(maxMinutes)}
             </>
           )}
@@ -67,9 +65,9 @@ export default function TravelTimeRangeSlider({ transport, value, onChange }: Pr
       </div>
 
       <div className="relative h-10 mx-1">
-        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 rounded-full bg-stone-200 dark:bg-stone-700" />
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1 rounded-full bg-[var(--line)]" />
         <div
-          className="absolute top-1/2 -translate-y-1/2 h-2 rounded-full bg-orange-400 dark:bg-orange-500"
+          className="absolute top-1/2 -translate-y-1/2 h-1 rounded-full bg-[var(--accent)]"
           style={{
             left: `${minPct}%`,
             width: `${Math.max(maxPct - minPct, 0)}%`,
@@ -97,13 +95,13 @@ export default function TravelTimeRangeSlider({ transport, value, onChange }: Pr
         />
       </div>
 
-      <div className="flex justify-between text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums">
+      <div className="flex justify-between text-xs text-muted mt-1 tabular-nums">
         <span>{min}分</span>
         <span>{max}分</span>
       </div>
 
-      <p className="mt-3 text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
-        拠点（設定のホーム）からの直線距離を{label}の目安時間に換算して絞り込みます。左のつまみが最短、右が最長です。
+      <p className="mt-3 text-xs text-muted leading-relaxed">
+        拠点からの直線距離を{label}の目安時間に換算します。左が最短、右が最長です。
       </p>
     </div>
   );

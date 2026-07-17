@@ -282,54 +282,44 @@ export default function ResultsPage() {
   const durationLabel = session.choices.duration === "full" ? "終日" : "半日";
 
   return (
-    <div className="flex flex-col min-h-screen pb-24">
-      <header className="px-5 pt-4 safe-top">
-        <Link
-          href="/"
-          className="text-xs text-stone-500 dark:text-stone-400"
-        >
-          ← ホームへ
+    <div className="flex flex-col min-h-screen pb-28">
+      <header className="px-6 pt-4 safe-top animate-rise">
+        <Link href="/" className="text-sm text-muted min-h-11 inline-flex items-center">
+          ホーム
         </Link>
-        <h1 className="mt-2 text-2xl font-bold text-stone-900 dark:text-stone-100">
+        <h1 className="mt-3 font-display text-[1.75rem] font-semibold text-[var(--ink)]">
           今日のプラン
         </h1>
-        <p className="text-sm text-stone-600 dark:text-stone-300">
+        <p className="mt-2 text-sm leading-relaxed text-muted">
           {planLoading
-            ? "AIがプランを洗練中…"
+            ? "プランを整えています…"
             : planMeta?.usedGemini
-              ? `${durationLabel}コースを Gemini が提案`
-              : `${durationLabel}コースを自動生成しました`}
-          {allRanked.length > 0 ? `（候補${allRanked.length}件から）` : ""}
+              ? `${durationLabel}コース · Gemini`
+              : `${durationLabel}コースを組み立てました`}
+          {allRanked.length > 0 ? ` · 候補${allRanked.length}` : ""}
         </p>
         {planMeta?.warning && !planMeta.usedGemini ? (
-          <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+          <p className="text-xs text-[var(--warm)] mt-2">
             {planMeta.warning.includes("GEMINI") ||
             planMeta.warning.includes("未設定")
-              ? "Gemini API未設定のためルールベースで表示中"
-              : `予備プランを表示中（${planMeta.warning}）`}
+              ? "Gemini未設定のため標準プランを表示中"
+              : `予備プランを表示中`}
           </p>
         ) : null}
         {travelFilterLabel ? (
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
-            移動時間: {travelFilterLabel}（概算）
-          </p>
+          <p className="text-xs text-muted mt-1">移動 {travelFilterLabel}</p>
         ) : null}
         {foodFilterLabel ? (
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
-            グルメ: {foodFilterLabel}
-          </p>
+          <p className="text-xs text-muted mt-1">グルメ {foodFilterLabel}</p>
         ) : null}
         {excluded.length > 0 ? (
-          <Link
-            href="/excluded"
-            className="inline-block mt-2 text-sm font-medium text-orange-600 dark:text-orange-400"
-          >
-            除外リスト（{excluded.length}件）→
+          <Link href="/excluded" className="btn-text inline-flex min-h-11 items-center mt-1">
+            除外リスト {excluded.length}
           </Link>
         ) : null}
       </header>
 
-      <main className="px-5 mt-5 space-y-4">
+      <main className="px-6 mt-6 space-y-6">
         {plan && plan.stops.length > 0 ? (
           <DayPlanView
             plan={plan}
@@ -342,31 +332,26 @@ export default function ResultsPage() {
             onShare={handleShare}
           />
         ) : (
-          <div className="rounded-2xl bg-white dark:bg-stone-800 px-5 py-10 text-center text-stone-600 dark:text-stone-300">
-            条件に合うプランを組めませんでした。
-            <br />
-            <span className="text-xs text-stone-500 dark:text-stone-400">
-              「行った！」・除外リストの場所は提案に含めていません。拠点や移動時間を広げてみてください。
-            </span>
-            <br />
-            <Link
-              href="/decide"
-              className="inline-block mt-3 text-orange-600 dark:text-orange-400 font-bold"
-            >
-              条件をやり直す →
+          <div className="surface-panel px-5 py-10 text-center">
+            <p className="text-[var(--ink)]">条件に合うプランを組めませんでした。</p>
+            <p className="mt-2 text-xs text-muted leading-relaxed">
+              行った場所・除外リストは提案に含めていません。拠点や移動時間を広げてみてください。
+            </p>
+            <Link href="/decide" className="btn-text inline-flex min-h-11 items-center mt-4">
+              条件をやり直す
             </Link>
           </div>
         )}
 
         {ranked.length > 0 ? (
           <div className="pt-2">
-            <h2 className="text-sm font-bold text-stone-500 dark:text-stone-400 mb-3">
+            <h2 className="text-xs tracking-wider text-muted mb-4">
               差し替え候補
               {altRanked.length >= MAX_SUGGESTION_RESULTS
-                ? `（最大${MAX_SUGGESTION_RESULTS}件）`
-                : `（${altRanked.length}件）`}
+                ? ` · 最大${MAX_SUGGESTION_RESULTS}`
+                : ` · ${altRanked.length}`}
             </h2>
-            <div className="space-y-4">
+            <div className="space-y-3">
               {ranked.map((scored, i) => (
                 <PlaceCard
                   key={scored.place.id}
@@ -390,7 +375,7 @@ export default function ResultsPage() {
                 Math.min(count + PAGE_SIZE, altRanked.length),
               )
             }
-            className="w-full rounded-2xl bg-orange-500 py-3 font-bold text-white active:scale-[0.98]"
+            className="btn-primary w-full"
           >
             もっと表示（あと{altRanked.length - visibleCount}件）
           </button>
@@ -400,32 +385,29 @@ export default function ResultsPage() {
           <button
             type="button"
             onClick={() => setReshuffleKey((k) => k + 1)}
-            className="rounded-2xl bg-white dark:bg-stone-800 border-2 border-stone-200 dark:border-stone-700 py-3 font-bold text-stone-700 dark:text-stone-200 active:scale-[0.98]"
+            className="btn-ghost"
           >
-            🔀 別のプラン
+            別のプラン
           </button>
-          <Link
-            href="/decide"
-            className="rounded-2xl bg-white dark:bg-stone-800 border-2 border-stone-200 dark:border-stone-700 py-3 font-bold text-stone-700 dark:text-stone-200 text-center active:scale-[0.98]"
-          >
-            ↻ 条件変更
+          <Link href="/decide" className="btn-ghost">
+            条件変更
           </Link>
         </div>
       </main>
 
       {pickedId ? (
-        <div className="fixed inset-x-0 bottom-6 mx-auto max-w-md px-5 z-50">
-          <div className="rounded-2xl bg-green-500 text-white px-4 py-3 shadow-xl text-center font-bold">
-            ✓ 行った！に追加しました
+        <div className="fixed inset-x-0 bottom-6 mx-auto max-w-md px-6 z-50 animate-rise">
+          <div className="surface-panel px-4 py-3 text-center text-sm font-medium text-[var(--ink)]">
+            行った場所に追加しました
           </div>
         </div>
       ) : null}
 
       {excludedToast ? (
-        <div className="fixed inset-x-0 bottom-6 mx-auto max-w-md px-5 z-50">
-          <div className="rounded-2xl bg-stone-800 dark:bg-stone-700 text-white px-4 py-3 shadow-xl text-center text-sm font-bold">
+        <div className="fixed inset-x-0 bottom-6 mx-auto max-w-md px-6 z-50 animate-rise">
+          <div className="surface-panel px-4 py-3 text-center text-sm font-medium text-[var(--ink)]">
             {excludedToast}
-            <Link href="/excluded" className="block mt-1 text-orange-300 font-medium">
+            <Link href="/excluded" className="block mt-1 btn-text">
               除外リストを見る
             </Link>
           </div>

@@ -25,10 +25,11 @@ alwaysApply: true
 
 - タップ可能要素は最小高さ **44px**（py-3 以上、または明示的に h-11 以上）。
 - 本文フォントは最低 **14px**（text-sm 以上）。
-- メインコンテナは `max-w-md mx-auto` に揃える（既に [app/layout.tsx](mdc:app/layout.tsx) で適用済み）。
-- ボタンには `active:scale-[0.97]` などの押した感を付ける。
-- 色は Tailwind のオレンジ/アンバー系を基調（テーマカラー #f97316）。`bg-orange-500` をプライマリアクションに使う。
-- ダークモード対応を忘れない。`dark:bg-stone-800` などペアで指定する。
+- メインコンテナは `max-w-md mx-auto` + `.app-shell`（大気グラデ）に揃える。
+- ブランド表示は `.font-display`（Shippori Mincho）。本文は IBM Plex Sans JP。
+- プライマリは `.btn-primary`（ティール `--accent`）。絵文字に頼らない。
+- 色は CSS 変数（`--ink` / `--accent` / `--linen`）。オレンジ一色グラデや絵文字カードは使わない。
+- ダークモードは `prefers-color-scheme` の変数切替に任せる。
 
 ## コミット規約
 

@@ -43,31 +43,26 @@ export default function SharedPlanPage() {
   }, [id]);
 
   return (
-    <div className="flex flex-col min-h-screen pb-16 px-5 pt-4 safe-top">
-      <header>
-        <Link href="/" className="text-xs text-stone-500 dark:text-stone-400">
-          ← 週末ナビへ
+    <div className="flex flex-col min-h-screen pb-16 px-6 pt-4 safe-top">
+      <header className="animate-rise">
+        <Link href="/" className="text-sm text-muted min-h-11 inline-flex items-center">
+          週末ナビへ
         </Link>
-        <h1 className="mt-2 text-2xl font-bold text-stone-900 dark:text-stone-100">
+        <h1 className="mt-3 font-display text-[1.75rem] font-semibold text-[var(--ink)]">
           共有プラン
         </h1>
-        <p className="text-sm text-stone-600 dark:text-stone-300">
-          閲覧専用です。編集はできません。
-        </p>
+        <p className="mt-2 text-sm text-muted">閲覧専用です。編集はできません。</p>
       </header>
 
-      <main className="mt-5">
+      <main className="mt-6">
         {loading ? (
-          <div className="text-center text-stone-500 py-10">読み込み中…</div>
+          <div className="text-center text-muted py-10 text-sm">読み込み中…</div>
         ) : null}
         {error ? (
-          <div className="rounded-2xl bg-white dark:bg-stone-800 px-5 py-8 text-center text-stone-600 dark:text-stone-300">
-            {error}
-            <Link
-              href="/decide"
-              className="block mt-4 font-bold text-orange-600 dark:text-orange-400"
-            >
-              自分のプランを作る →
+          <div className="surface-panel px-5 py-8 text-center">
+            <p className="text-[var(--ink)]">{error}</p>
+            <Link href="/decide" className="btn-text inline-flex min-h-11 items-center mt-4">
+              自分のプランを作る
             </Link>
           </div>
         ) : null}

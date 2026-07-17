@@ -1,7 +1,22 @@
 import type { Metadata, Viewport } from "next";
+import { IBM_Plex_Sans_JP, Shippori_Mincho } from "next/font/google";
 import "./globals.css";
 import FamilySyncProvider from "@/components/FamilySyncProvider";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+
+const sans = IBM_Plex_Sans_JP({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const display = Shippori_Mincho({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "週末ナビ｜家族でどこ行く？",
@@ -25,7 +40,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#FB923C",
+  themeColor: "#1b6b62",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -39,9 +54,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ja" className="h-full">
-      <body className="min-h-full antialiased">
-        <div className="mx-auto max-w-md min-h-screen flex flex-col">
+    <html lang="ja" className={`h-full ${sans.variable} ${display.variable}`}>
+      <body className={`${sans.className} min-h-full antialiased`}>
+        <div className="app-shell mx-auto max-w-md min-h-screen flex flex-col">
           <FamilySyncProvider>{children}</FamilySyncProvider>
         </div>
         <ServiceWorkerRegister />

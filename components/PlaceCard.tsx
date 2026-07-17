@@ -54,117 +54,90 @@ export default function PlaceCard({
   const directionsUrl = googleMapsDirectionsUrl(place);
 
   return (
-    <div className="rounded-3xl bg-white dark:bg-stone-800 shadow-md overflow-hidden">
-      <div className="px-5 pt-4 pb-3">
+    <article className="surface-panel overflow-hidden">
+      <div className="px-5 pt-5 pb-4">
         <div className="flex items-start gap-3">
           <div
-            className={[
-              "shrink-0 rounded-full w-10 h-10 flex items-center justify-center text-lg font-bold",
-              rank === 1
-                ? "bg-orange-500 text-white"
-                : "bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300",
-            ].join(" ")}
+            className="shrink-0 w-8 pt-0.5 font-display text-lg tabular-nums text-[var(--accent)]"
             aria-hidden
           >
-            {rank}
+            {String(rank).padStart(2, "0")}
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100 leading-tight">
+            <h3 className="font-display text-lg leading-snug text-[var(--ink)]">
               {place.name}
-              {place.source === "osm" ? (
-                <span className="ml-1.5 align-middle text-[10px] font-medium text-stone-500 dark:text-stone-400 bg-stone-100 dark:bg-stone-700 px-1.5 py-0.5 rounded">
-                  OSM
-                </span>
-              ) : null}
             </h3>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">{place.area}</p>
+            <p className="mt-1 text-xs text-muted">
+              {place.area}
+              {place.source === "osm" ? " · OSM" : ""}
+            </p>
           </div>
           <button
             type="button"
             onClick={() => onToggleFavorite(place)}
-            className="shrink-0 text-2xl active:scale-90 transition-transform"
+            className="shrink-0 min-h-11 px-1 text-sm font-medium text-[var(--accent)] active:opacity-70"
             aria-label={favorited ? "お気に入り解除" : "お気に入り追加"}
           >
-            {favorited ? "⭐" : "☆"}
+            {favorited ? "保存済" : "保存"}
           </button>
         </div>
 
-        <p className="mt-3 text-sm text-stone-700 dark:text-stone-300">{place.description}</p>
+        <p className="mt-3 text-sm leading-relaxed text-[var(--ink-muted)]">
+          {place.description}
+        </p>
 
         {reasons.length > 0 ? (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {reasons.slice(0, 3).map((r, i) => (
-              <span
-                key={i}
-                className="text-xs px-2 py-1 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200"
-              >
-                {r}
-              </span>
-            ))}
-          </div>
+          <p className="mt-3 text-xs leading-relaxed text-muted">
+            {reasons.slice(0, 2).join(" · ")}
+          </p>
         ) : null}
 
-        {place.foodCategories && place.foodCategories.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {place.foodCategories.slice(0, 4).map((cat) => (
-              <span
-                key={cat}
-                className="text-xs px-2 py-1 rounded-full bg-orange-100 dark:bg-orange-950/40 text-orange-800 dark:text-orange-200"
-              >
-                {FOOD_CATEGORY_LABELS[cat]}
-              </span>
-            ))}
-          </div>
+        {(place.foodCategories?.length || place.tags.length) ? (
+          <p className="mt-2 text-xs text-muted">
+            {[
+              ...(place.foodCategories ?? []).slice(0, 3).map((c) => FOOD_CATEGORY_LABELS[c]),
+              ...place.tags
+                .filter((t) => TAG_LABELS[t])
+                .slice(0, 4)
+                .map((t) => TAG_LABELS[t]),
+            ].join(" · ")}
+          </p>
         ) : null}
-
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {place.tags
-            .filter((t) => TAG_LABELS[t])
-            .slice(0, 5)
-            .map((tag) => (
-              <span
-                key={tag}
-                className="text-xs px-2 py-1 rounded-full bg-stone-100 dark:bg-stone-700 text-stone-600 dark:text-stone-300"
-              >
-                {TAG_LABELS[tag]}
-              </span>
-            ))}
-        </div>
 
         <button
           type="button"
           onClick={() => onExclude(place)}
-          className="mt-3 w-full rounded-xl border-2 border-stone-200 dark:border-stone-600 py-2.5 text-sm font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-700/50 active:scale-[0.98]"
+          className="mt-4 text-xs text-muted underline-offset-2 hover:underline min-h-11"
         >
-          🚫 提案から除外
+          提案から外す
         </button>
       </div>
 
-      <div className="grid grid-cols-3 border-t border-stone-100 dark:border-stone-700">
+      <div className="grid grid-cols-3 border-t border-[var(--line)]">
         <a
           href={mapsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="py-3 text-center text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-700/50 active:bg-stone-100"
+          className="min-h-12 flex items-center justify-center text-sm font-medium text-[var(--ink)] active:bg-[var(--accent-soft)]"
         >
-          📍 地図
+          地図
         </a>
         <a
           href={directionsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="py-3 text-center text-sm font-medium text-stone-700 dark:text-stone-200 border-l border-stone-100 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-700/50 active:bg-stone-100"
+          className="min-h-12 flex items-center justify-center text-sm font-medium text-[var(--ink)] border-x border-[var(--line)] active:bg-[var(--accent-soft)]"
         >
-          🧭 ナビ
+          ナビ
         </a>
         <button
           type="button"
           onClick={() => onPick(place)}
-          className="py-3 text-center text-sm font-bold text-white bg-green-600 hover:bg-green-700 active:scale-[0.98]"
+          className="min-h-12 flex items-center justify-center text-sm font-semibold text-[var(--accent)] active:bg-[var(--accent-soft)]"
         >
-          行った！
+          行った
         </button>
       </div>
-    </div>
+    </article>
   );
 }

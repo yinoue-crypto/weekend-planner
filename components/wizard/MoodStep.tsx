@@ -12,18 +12,6 @@ type Props = {
   onFoodCategoriesChange: (categories: FoodCategory[]) => void;
 };
 
-const MOOD_ICONS: Record<Mood, string> = {
-  relax: "🍵",
-  active: "🏃",
-  nature: "🌳",
-  culture: "⛩️",
-  food: "🍜",
-  shopping: "🛍️",
-  learn: "🔬",
-  thrill: "🎢",
-  onsen: "♨️",
-};
-
 const MOOD_ORDER: Mood[] = [
   "relax",
   "active",
@@ -56,13 +44,12 @@ export default function MoodStep({
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5">
         {MOOD_ORDER.map((mood) => (
           <Chip
             key={mood}
             selected={selected.includes(mood)}
             onClick={() => toggle(mood)}
-            icon={MOOD_ICONS[mood]}
           >
             {MOOD_LABELS[mood]}
           </Chip>

@@ -16,25 +16,27 @@ export default function Chip({ selected, onClick, children, icon, fullWidth }: P
       type="button"
       onClick={onClick}
       className={[
-        "rounded-2xl border-2 px-4 py-3 text-left font-medium transition-all active:scale-[0.97]",
+        "rounded-[var(--radius-md)] border px-4 py-3.5 text-left text-sm font-medium transition-all duration-200 active:scale-[0.98] min-h-11",
         fullWidth ? "w-full" : "",
         selected
-          ? "border-orange-500 bg-orange-50 dark:bg-orange-950/40 text-orange-900 dark:text-orange-100 shadow-md chip-selected"
-          : "border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200",
+          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)] chip-selected"
+          : "border-[var(--line)] bg-[color-mix(in_srgb,var(--paper)_70%,transparent)] text-[var(--ink)] hover:border-[var(--accent)]/40",
       ].join(" ")}
     >
-      <span className="flex items-center gap-2">
+      <span className="flex items-center gap-2.5">
         {icon ? (
-          <span className="text-2xl" aria-hidden>
+          <span className="text-base opacity-70" aria-hidden>
             {icon}
           </span>
         ) : null}
-        <span className="flex-1">{children}</span>
-        {selected ? (
-          <span className="text-orange-500 text-lg" aria-hidden>
-            ✓
-          </span>
-        ) : null}
+        <span className="flex-1 leading-snug">{children}</span>
+        <span
+          className={[
+            "h-2 w-2 shrink-0 rounded-full transition-colors",
+            selected ? "bg-[var(--accent)]" : "bg-transparent border border-[var(--line)]",
+          ].join(" ")}
+          aria-hidden
+        />
       </span>
     </button>
   );
