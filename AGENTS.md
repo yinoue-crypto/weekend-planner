@@ -76,6 +76,7 @@ npm run import:osm     # OSM → seed-places-osm.json（Overpass・数分）
 - **個人データはリポジトリに入れない**。家族構成・お気に入り・訪問履歴は全て localStorage。
 - **API キーを使う機能**は原則避ける。例外として Gemini プラン洗練（`GEMINI_API_KEY`）は Vercel 環境変数経由のみ。セットアップは [`docs/GEMINI_API_SETUP.md`](docs/GEMINI_API_SETUP.md)。
 - **プラン共有（閲覧専用）**: [`app/api/plans/route.ts`](app/api/plans/route.ts) → `/p/[id]`（同じ Upstash Redis）
+- **スポット候補**: ライブ OSM（拠点半径）+ 厳選シード優先 + 任意で Places 上位補強。詳細は [`docs/PLACES_PIPELINE.md`](docs/PLACES_PIPELINE.md)。
 - **プラン生成**: ルールベース [`lib/plan.ts`](lib/plan.ts) + 任意で Gemini [`lib/geminiPlan.ts`](lib/geminiPlan.ts) / [`app/api/generate-plan/route.ts`](app/api/generate-plan/route.ts)
 
 ## Cursor Cloud specific instructions

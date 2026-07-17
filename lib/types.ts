@@ -218,6 +218,12 @@ export type Place = {
   transport: Transport[];
   description: string;
   source: "seed" | "favorite" | "osm";
+  /** Google Places 任意補強 */
+  rating?: number;
+  userRatingCount?: number;
+  openNow?: boolean;
+  googleMapsUri?: string;
+  photoUrl?: string;
 };
 
 export function isRestaurantPlace(place: Place): boolean {

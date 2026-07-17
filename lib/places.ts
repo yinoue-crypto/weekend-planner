@@ -61,3 +61,22 @@ export function getAllPlaces(extras: Place[] = []): Place[] {
   }
   return result;
 }
+
+/**
+ * 厳選シード優先でマージ（id 重複は先勝ち）。
+ * liveOsm は拠点まわりのライブ取得分。
+ */
+export function mergePlaceCatalog(input: {
+  favorites?: Place[];
+  liveOsm?: Place[];
+}): Place[] {
+  const favorites = input.favorites ?? [];
+  const liveOsm = input.liveOsm ?? [];
+  // 優先: favorites → curated → bundled OSM seed → live OSM
+  return mergePlacesById([
+    ...favorites,
+    ...curatedSeed,
+    ...osmSeed,
+    ...liveOsm,
+  ]);
+}

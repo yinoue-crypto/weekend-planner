@@ -69,7 +69,13 @@ export default function PlaceCard({
             </h3>
             <p className="mt-1 text-xs text-muted">
               {place.area}
-              {place.source === "osm" ? " · OSM" : ""}
+              {place.source === "osm" ? " · ライブ/OSM" : ""}
+              {place.source === "seed" ? " · 厳選" : ""}
+              {typeof place.rating === "number"
+                ? ` · ★${place.rating.toFixed(1)}`
+                : ""}
+              {place.openNow === true ? " · 営業中" : ""}
+              {place.openNow === false ? " · 時間外の可能性" : ""}
             </p>
           </div>
           <button
@@ -81,6 +87,16 @@ export default function PlaceCard({
             {favorited ? "保存済" : "保存"}
           </button>
         </div>
+
+        {place.photoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={place.photoUrl}
+            alt=""
+            className="mt-3 h-36 w-full object-cover rounded-[var(--radius-md)]"
+            loading="lazy"
+          />
+        ) : null}
 
         <p className="mt-3 text-sm leading-relaxed text-[var(--ink-muted)]">
           {place.description}

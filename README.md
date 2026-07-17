@@ -9,6 +9,7 @@
 - 個人データは全て端末内localStorage（リポジトリには入らない）
 - プラン共有は Upstash Redis（家族同期と同じ）に約30日保存
 - （任意）Gemini API でプランの並べ方・説明を洗練（[`docs/GEMINI_API_SETUP.md`](docs/GEMINI_API_SETUP.md)、既定は Flash-Lite）
+- スポットは **ライブ OSM（全国）+ 厳選シード**。任意で Places 上位補強（[`docs/PLACES_PIPELINE.md`](docs/PLACES_PIPELINE.md)）
 
 ## 使い方（家族向け）
 

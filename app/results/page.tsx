@@ -2,13 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import DayPlanView from "@/components/DayPlanView";
 import PlaceCard from "@/components/PlaceCard";
 import { formatTravelMinutes } from "@/lib/distance";
 import { formatFoodCategoryLabels, sessionWantsFood } from "@/lib/food";
 import { buildDayPlan } from "@/lib/plan";
-import { getAllPlaces } from "@/lib/places";
+import {
+  applyEnrichment,
+  type PlaceEnrichment,
+} from "@/lib/placeEnrichment";
+import { mergePlaceCatalog } from "@/lib/places";
 import { rankPlaces } from "@/lib/scoring";
 import {
   addExcluded,
@@ -31,7 +35,11 @@ import type {
   VisitRecord,
   WeatherSnapshot,
 } from "@/lib/types";
-import { normalizeSessionChoices, MAX_SUGGESTION_RESULTS, TRAVEL_TIME_LIMITS } from "@/lib/types";
+import {
+  normalizeSessionChoices,
+  MAX_SUGGESTION_RESULTS,
+  TRAVEL_TIME_LIMITS,
+} from "@/lib/types";
 
 type LastSession = {
   choices: SessionChoices;
@@ -47,6 +55,17 @@ export default function ResultsPage() {
   const [favorites, setFavorites] = useState<Place[]>([]);
   const [visits, setVisits] = useState<VisitRecord[]>([]);
   const [excluded, setExcluded] = useState<ExcludedPlace[]>([]);
+  const [liveOsm, setLiveOsm] = useState<Place[]>([]);
+  const [enrichmentMap, setEnrichmentMap] = useState<Map<string, PlaceEnrichment>>(
+    () => new Map(),
+  );
+  const [catalogMeta, setCatalogMeta] = useState<{
+    liveCount: number;
+    radiusKm: number | null;
+    loading: boolean;
+    warning?: string;
+    placesEnrich?: boolean;
+  }>({ liveCount: 0, radiusKm: null, loading: true });
   const [reshuffleKey, setReshuffleKey] = useState(0);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -54,13 +73,13 @@ export default function ResultsPage() {
   const [shareBusy, setShareBusy] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
-
   const [plan, setPlan] = useState<DayPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
   const [planMeta, setPlanMeta] = useState<{
     usedGemini: boolean;
     warning?: string;
   } | null>(null);
+  const enrichKeyRef = useRef<string>("");
 
   useEffect(() => {
     const last = loadLastSession<LastSession>();
@@ -78,11 +97,61 @@ export default function ResultsPage() {
     setExcluded(loadExcluded());
   }, [router]);
 
+  useEffect(() => {
+    if (!session || !home) return;
+    const controller = new AbortController();
+    setCatalogMeta((m) => ({ ...m, loading: true, warning: undefined }));
+
+    const includeFood = sessionWantsFood(session.choices) ? "1" : "0";
+    const qs = new URLSearchParams({
+      lat: String(home.lat),
+      lng: String(home.lng),
+      maxMinutes: String(session.choices.travelTimeRange.maxMinutes),
+      transport: session.choices.transport,
+      includeFood,
+    });
+
+    (async () => {
+      try {
+        const res = await fetch(`/api/places/nearby?${qs}`, {
+          signal: controller.signal,
+        });
+        const body = (await res.json().catch(() => null)) as {
+          places?: Place[];
+          radiusKm?: number;
+          error?: string;
+        } | null;
+        if (controller.signal.aborted) return;
+        const places = Array.isArray(body?.places) ? body.places : [];
+        setLiveOsm(places);
+        setCatalogMeta({
+          liveCount: places.length,
+          radiusKm: typeof body?.radiusKm === "number" ? body.radiusKm : null,
+          loading: false,
+          warning: !res.ok
+            ? body?.error || "周辺取得に失敗（登録スポットのみ）"
+            : undefined,
+        });
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        setLiveOsm([]);
+        setCatalogMeta({
+          liveCount: 0,
+          radiusKm: null,
+          loading: false,
+          warning:
+            e instanceof Error ? e.message : "周辺スポットの取得に失敗しました",
+        });
+      }
+    })();
+
+    return () => controller.abort();
+  }, [session, home]);
+
   const favoriteIds = useMemo(
     () => new Set(favorites.map((p) => p.id)),
     [favorites],
   );
-
   const excludedIds = useMemo(
     () => new Set(excluded.map((e) => e.placeId)),
     [excluded],
@@ -90,7 +159,7 @@ export default function ResultsPage() {
 
   const allRanked: ScoredPlace[] = useMemo(() => {
     if (!session || !home) return [];
-    const places = getAllPlaces(favorites);
+    const places = mergePlaceCatalog({ favorites, liveOsm });
     return rankPlaces(
       places,
       session.choices,
@@ -101,27 +170,94 @@ export default function ResultsPage() {
       excludedIds,
       { jitter: true },
     );
-    // reshuffleKey forces re-shuffle when "別の候補" is tapped
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, home, visits, favoriteIds, excludedIds, reshuffleKey, favorites]);
+  }, [
+    session,
+    home,
+    visits,
+    favoriteIds,
+    excludedIds,
+    reshuffleKey,
+    favorites,
+    liveOsm,
+  ]);
 
-  // 即時にルールベースを出し、並行して Gemini で洗練
+  const enrichedRanked: ScoredPlace[] = useMemo(() => {
+    if (enrichmentMap.size === 0) return allRanked;
+    return allRanked.map((s) => ({
+      ...s,
+      place: applyEnrichment(s.place, enrichmentMap.get(s.place.id)),
+    }));
+  }, [allRanked, enrichmentMap]);
+
+  useEffect(() => {
+    if (allRanked.length === 0 || catalogMeta.loading) return;
+    const key = allRanked
+      .slice(0, 8)
+      .map((s) => s.place.id)
+      .join("|");
+    if (!key || key === enrichKeyRef.current) return;
+    enrichKeyRef.current = key;
+
+    const controller = new AbortController();
+    const top = allRanked.slice(0, 8).map((s) => ({
+      id: s.place.id,
+      name: s.place.name,
+      lat: s.place.lat,
+      lng: s.place.lng,
+    }));
+
+    (async () => {
+      try {
+        const res = await fetch("/api/places/enrich", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({ places: top }),
+        });
+        const body = (await res.json().catch(() => null)) as {
+          enrichments?: PlaceEnrichment[];
+          usedPlaces?: boolean;
+        } | null;
+        if (controller.signal.aborted || !body?.enrichments?.length) return;
+        setEnrichmentMap(
+          new Map(body.enrichments.map((e) => [e.placeId, e] as const)),
+        );
+        setCatalogMeta((m) => ({
+          ...m,
+          placesEnrich: Boolean(body.usedPlaces),
+        }));
+      } catch {
+        // optional
+      }
+    })();
+
+    return () => controller.abort();
+  }, [allRanked, catalogMeta.loading]);
+
   useEffect(() => {
     if (!session || !home) return;
-    if (allRanked.length === 0) {
-      setPlan(null);
-      setPlanMeta(null);
-      setPlanLoading(false);
+    const ranked = enrichedRanked;
+    if (ranked.length === 0) {
+      if (!catalogMeta.loading) {
+        setPlan(null);
+        setPlanMeta(null);
+        setPlanLoading(false);
+      }
       return;
     }
 
     const instant = buildDayPlan(
-      allRanked,
+      ranked,
       session.choices,
       session.weather,
       home,
     );
     instant.generatedBy = "rules";
+    instant.stops = instant.stops.map((stop) => ({
+      ...stop,
+      place: applyEnrichment(stop.place, enrichmentMap.get(stop.place.id)),
+    }));
     setPlan(instant);
     setPlanMeta({ usedGemini: false });
     setPlanLoading(true);
@@ -129,7 +265,7 @@ export default function ResultsPage() {
     const controller = new AbortController();
     const varietyHint =
       reshuffleKey > 0
-        ? `前回と違う組み合わせを優先してください（再生成 #${reshuffleKey}）`
+        ? `前回と違う組み合わせを優先（再生成 #${reshuffleKey}）`
         : undefined;
 
     (async () => {
@@ -142,7 +278,7 @@ export default function ResultsPage() {
             choices: session.choices,
             weather: session.weather,
             home,
-            ranked: allRanked.slice(0, 16),
+            ranked: ranked.slice(0, 16),
             varietyHint,
           }),
         });
@@ -160,7 +296,12 @@ export default function ResultsPage() {
           return;
         }
         if (!controller.signal.aborted) {
-          setPlan(body.plan);
+          const next = body.plan;
+          next.stops = next.stops.map((stop) => ({
+            ...stop,
+            place: applyEnrichment(stop.place, enrichmentMap.get(stop.place.id)),
+          }));
+          setPlan(next);
           setPlanMeta({
             usedGemini: Boolean(body.usedGemini),
             warning: body.warning,
@@ -179,29 +320,34 @@ export default function ResultsPage() {
     })();
 
     return () => controller.abort();
-  }, [allRanked, session, home, reshuffleKey]);
+  }, [
+    enrichedRanked,
+    session,
+    home,
+    reshuffleKey,
+    catalogMeta.loading,
+    enrichmentMap,
+  ]);
 
   const planPlaceIds = useMemo(
     () => new Set(plan?.stops.map((s) => s.place.id) ?? []),
     [plan],
   );
-
   const altRanked = useMemo(
-    () => allRanked.filter((s) => !planPlaceIds.has(s.place.id)),
-    [allRanked, planPlaceIds],
+    () => enrichedRanked.filter((s) => !planPlaceIds.has(s.place.id)),
+    [enrichedRanked, planPlaceIds],
   );
-
   const ranked = useMemo(
     () => altRanked.slice(0, visibleCount),
     [altRanked, visibleCount],
   );
-
   const hasMore = visibleCount < altRanked.length;
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
     setShareUrl(null);
     setShareError(null);
+    enrichKeyRef.current = "";
   }, [reshuffleKey]);
 
   function handleToggleFavorite(place: Place) {
@@ -215,9 +361,7 @@ export default function ResultsPage() {
   function handlePick(place: Place) {
     setVisits(recordVisit(place));
     setPickedId(place.id);
-    setTimeout(() => {
-      setPickedId(null);
-    }, 2500);
+    setTimeout(() => setPickedId(null), 2500);
   }
 
   function handleExclude(place: Place) {
@@ -252,7 +396,9 @@ export default function ResultsPage() {
         await navigator.clipboard.writeText(url).catch(() => undefined);
       }
       if (navigator.share) {
-        await navigator.share({ title: plan.title, text: plan.summary, url }).catch(() => undefined);
+        await navigator
+          .share({ title: plan.title, text: plan.summary, url })
+          .catch(() => undefined);
       }
     } catch (e) {
       setShareError(e instanceof Error ? e.message : "共有に失敗しました");
@@ -263,7 +409,7 @@ export default function ResultsPage() {
 
   if (!session || !home) {
     return (
-      <div className="px-5 pt-10 text-center text-stone-500">読み込み中…</div>
+      <div className="px-6 pt-10 text-center text-muted text-sm">読み込み中…</div>
     );
   }
 
@@ -291,19 +437,31 @@ export default function ResultsPage() {
           今日のプラン
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          {planLoading
-            ? "プランを整えています…"
-            : planMeta?.usedGemini
-              ? `${durationLabel}コース · Gemini`
-              : `${durationLabel}コースを組み立てました`}
-          {allRanked.length > 0 ? ` · 候補${allRanked.length}` : ""}
+          {catalogMeta.loading
+            ? "周辺スポットを取得中…"
+            : planLoading
+              ? "プランを整えています…"
+              : planMeta?.usedGemini
+                ? `${durationLabel}コース · Gemini`
+                : `${durationLabel}コースを組み立てました`}
+          {enrichedRanked.length > 0 ? ` · 候補${enrichedRanked.length}` : ""}
         </p>
+        {catalogMeta.radiusKm != null && !catalogMeta.loading ? (
+          <p className="text-xs text-muted mt-1">
+            拠点から約{Math.round(catalogMeta.radiusKm)}km · ライブ
+            {catalogMeta.liveCount}件
+            {catalogMeta.placesEnrich ? " · Places補強" : ""}
+          </p>
+        ) : null}
+        {catalogMeta.warning ? (
+          <p className="text-xs text-[var(--warm)] mt-1">{catalogMeta.warning}</p>
+        ) : null}
         {planMeta?.warning && !planMeta.usedGemini ? (
-          <p className="text-xs text-[var(--warm)] mt-2">
+          <p className="text-xs text-[var(--warm)] mt-1">
             {planMeta.warning.includes("GEMINI") ||
             planMeta.warning.includes("未設定")
               ? "Gemini未設定のため標準プランを表示中"
-              : `予備プランを表示中`}
+              : "予備プランを表示中"}
           </p>
         ) : null}
         {travelFilterLabel ? (
@@ -331,6 +489,10 @@ export default function ResultsPage() {
             shareError={shareError}
             onShare={handleShare}
           />
+        ) : catalogMeta.loading ? (
+          <div className="surface-panel px-5 py-10 text-center text-sm text-muted">
+            周辺のスポットを集めています…
+          </div>
         ) : (
           <div className="surface-panel px-5 py-10 text-center">
             <p className="text-[var(--ink)]">条件に合うプランを組めませんでした。</p>

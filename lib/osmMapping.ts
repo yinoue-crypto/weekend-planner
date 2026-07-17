@@ -47,6 +47,30 @@ export function buildOverpassQueries(bbox = TOKAI_KANSAI_REGION_BBOX): string[] 
   ];
 }
 
+/**
+ * 拠点まわりのライブ検索用（半径メートル）。サーバーレス向けに短め timeout。
+ */
+export function buildAroundOverpassQueries(
+  lat: number,
+  lng: number,
+  radiusM: number,
+  includeFood: boolean,
+): string[] {
+  const r = Math.round(Math.min(Math.max(radiusM, 2000), 55_000));
+  const around = `(around:${r},${lat},${lng})`;
+  const queries = [
+    `[out:json][timeout:25];(nwr["tourism"~"^(museum|attraction|zoo|aquarium|theme_park|gallery|viewpoint)$"]["name"]${around};);out center tags;`,
+    `[out:json][timeout:25];(nwr["leisure"~"^(garden|playground|nature_reserve|water_park)$"]["name"]${around};nwr["leisure"="park"]["name"]["wikipedia"]${around};nwr["leisure"="park"]["name"]["website"]${around};);out center tags;`,
+    `[out:json][timeout:25];(nwr["historic"~"^(castle|monument|archaeological_site|ruins|temple|shrine)$"]["name"]${around};);out center tags;`,
+  ];
+  if (includeFood) {
+    queries.push(
+      `[out:json][timeout:25];(nwr["amenity"~"^(restaurant|cafe)$"]["cuisine"]["name"]${around};);out center tags;`,
+    );
+  }
+  return queries;
+}
+
 const HISTORIC_ALLOW = new Set([
   "castle",
   "monument",
@@ -98,7 +122,8 @@ function pickArea(tags: Record<string, string>): string {
     tags["addr:suburb"]?.trim() ||
     tags["addr:city"]?.trim() ||
     tags["addr:quarter"]?.trim() ||
-    "名古屋圏"
+    tags["addr:province"]?.trim() ||
+    "周辺"
   ).slice(0, 24);
 }
 

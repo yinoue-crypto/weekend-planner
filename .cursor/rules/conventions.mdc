@@ -39,8 +39,9 @@ alwaysApply: true
 
 ## やってはいけないこと
 
-- **API キーが必要な外部サービスを追加する**場合は、必ず Vercel 環境変数経由（例: `GEMINI_API_KEY`）。クライアントにキーを出さない。Google Places など高額APIは安易に入れない。
+- **API キーが必要な外部サービスを追加する**場合は、必ず Vercel 環境変数経由（例: `GEMINI_API_KEY`、任意で `GOOGLE_PLACES_API_KEY`）。クライアントにキーを出さない。
 - Gemini プラン洗練: [`lib/geminiPlan.ts`](mdc:lib/geminiPlan.ts) / [`docs/GEMINI_API_SETUP.md`](mdc:docs/GEMINI_API_SETUP.md)
+- スポット取得: [`docs/PLACES_PIPELINE.md`](mdc:docs/PLACES_PIPELINE.md)（ライブOSM必須・Placesは上位のみ任意）
 - 個人データを seed JSON に入れる
 - `any` 型の濫用（特に lib/ 配下では避ける）
 - `console.log` を本番コードに残す
