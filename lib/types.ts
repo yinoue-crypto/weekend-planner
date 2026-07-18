@@ -160,6 +160,30 @@ export const TRAVEL_TIME_LIMITS = {
   step: 5,
 } as const;
 
+/** お出かけの開始〜終了（当日の時計時刻） */
+export type DayTimeWindow = {
+  /** "HH:MM" */
+  startTime: string;
+  /** "HH:MM" */
+  endTime: string;
+};
+
+/** かけたい時間・開始終了の操作範囲 */
+export const DAY_TIME_LIMITS = {
+  earliestMinutes: 7 * 60,
+  latestMinutes: 21 * 60,
+  /** 最短お出かけ時間（分） */
+  minDurationMinutes: 2 * 60,
+  /** 最長お出かけ時間（分） */
+  maxDurationMinutes: 12 * 60,
+  stepMinutes: 30,
+} as const;
+
+export const DEFAULT_TIME_WINDOW: DayTimeWindow = {
+  startTime: "10:00",
+  endTime: "15:00",
+};
+
 /** 結果ページで提案できる候補の上限 */
 export const MAX_SUGGESTION_RESULTS = 50;
 
@@ -167,6 +191,161 @@ export const DEFAULT_TRAVEL_TIME_RANGE: TravelTimeRange = {
   minMinutes: 0,
   maxMinutes: 60,
 };
+
+export function parseTimeToMinutes(value: string | undefined): number | null {
+  if (!value || typeof value !== "string") return null;
+  const m = value.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(min)) return null;
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+export function formatMinutesToTime(totalMinutes: number): string {
+  const { earliestMinutes, latestMinutes, stepMinutes } = DAY_TIME_LIMITS;
+  const snapped =
+    Math.round(totalMinutes / stepMinutes) * stepMinutes;
+  const clamped = Math.min(
+    Math.max(snapped, earliestMinutes),
+    latestMinutes,
+  );
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function timeWindowDurationMinutes(window: DayTimeWindow): number {
+  const start = parseTimeToMinutes(window.startTime) ?? 10 * 60;
+  const end = parseTimeToMinutes(window.endTime) ?? 15 * 60;
+  return Math.max(0, end - start);
+}
+
+export function formatDurationHoursLabel(minutes: number): string {
+  const hours = minutes / 60;
+  if (Number.isInteger(hours)) return `${hours}時間`;
+  const whole = Math.floor(hours);
+  const frac = hours - whole;
+  if (Math.abs(frac - 0.5) < 0.01) {
+    return whole === 0 ? "30分" : `${whole}時間半`;
+  }
+  return `${hours.toFixed(1)}時間`;
+}
+
+/** スポットの half/full フィルタ用に時間帯から推定 */
+export function durationFromTimeWindow(window: DayTimeWindow): Duration {
+  return timeWindowDurationMinutes(window) >= 6 * 60 ? "full" : "half";
+}
+
+export function normalizeTimeWindow(
+  window: Partial<DayTimeWindow> | undefined,
+  fallbackDuration?: Duration,
+): DayTimeWindow {
+  const { earliestMinutes, latestMinutes, minDurationMinutes, stepMinutes } =
+    DAY_TIME_LIMITS;
+
+  const snap = (n: number) => Math.round(n / stepMinutes) * stepMinutes;
+
+  let start =
+    parseTimeToMinutes(window?.startTime) ??
+    parseTimeToMinutes(DEFAULT_TIME_WINDOW.startTime)!;
+  let end =
+    parseTimeToMinutes(window?.endTime) ??
+    parseTimeToMinutes(DEFAULT_TIME_WINDOW.endTime)!;
+
+  // 旧セッションで timeWindow がなく duration だけのとき
+  if (!window?.startTime && !window?.endTime && fallbackDuration) {
+    start = 10 * 60;
+    end = fallbackDuration === "full" ? 18 * 60 : 15 * 60;
+  }
+
+  start = snap(Math.min(Math.max(start, earliestMinutes), latestMinutes));
+  end = snap(Math.min(Math.max(end, earliestMinutes), latestMinutes));
+
+  if (end - start < minDurationMinutes) {
+    end = Math.min(start + minDurationMinutes, latestMinutes);
+    if (end - start < minDurationMinutes) {
+      start = Math.max(end - minDurationMinutes, earliestMinutes);
+    }
+  }
+
+  return {
+    startTime: formatMinutesToTime(start),
+    endTime: formatMinutesToTime(end),
+  };
+}
+
+/** 開始時刻を変え、かけたい時間をできるだけ維持 */
+export function withTimeWindowStart(
+  window: DayTimeWindow,
+  startTime: string,
+): DayTimeWindow {
+  const { earliestMinutes, latestMinutes, minDurationMinutes, maxDurationMinutes } =
+    DAY_TIME_LIMITS;
+  const duration = Math.min(
+    Math.max(timeWindowDurationMinutes(window), minDurationMinutes),
+    maxDurationMinutes,
+  );
+  let start = parseTimeToMinutes(startTime) ?? earliestMinutes;
+  start = Math.min(Math.max(start, earliestMinutes), latestMinutes - minDurationMinutes);
+  let end = start + duration;
+  if (end > latestMinutes) {
+    end = latestMinutes;
+    start = Math.max(end - duration, earliestMinutes);
+  }
+  return normalizeTimeWindow({
+    startTime: formatMinutesToTime(start),
+    endTime: formatMinutesToTime(end),
+  });
+}
+
+/** 終了時刻を変え、開始はできるだけ維持 */
+export function withTimeWindowEnd(
+  window: DayTimeWindow,
+  endTime: string,
+): DayTimeWindow {
+  const { earliestMinutes, latestMinutes, minDurationMinutes } = DAY_TIME_LIMITS;
+  let start = parseTimeToMinutes(window.startTime) ?? earliestMinutes;
+  let end = parseTimeToMinutes(endTime) ?? latestMinutes;
+  end = Math.min(Math.max(end, earliestMinutes + minDurationMinutes), latestMinutes);
+  if (end - start < minDurationMinutes) {
+    start = Math.max(end - minDurationMinutes, earliestMinutes);
+  }
+  return normalizeTimeWindow({
+    startTime: formatMinutesToTime(start),
+    endTime: formatMinutesToTime(end),
+  });
+}
+
+/** かけたい時間（分）を変え、開始は維持して終了を動かす */
+export function withTimeWindowDurationMinutes(
+  window: DayTimeWindow,
+  durationMinutes: number,
+): DayTimeWindow {
+  const {
+    earliestMinutes,
+    latestMinutes,
+    minDurationMinutes,
+    maxDurationMinutes,
+    stepMinutes,
+  } = DAY_TIME_LIMITS;
+  const snap = (n: number) => Math.round(n / stepMinutes) * stepMinutes;
+  let duration = snap(
+    Math.min(Math.max(durationMinutes, minDurationMinutes), maxDurationMinutes),
+  );
+  let start = parseTimeToMinutes(window.startTime) ?? earliestMinutes;
+  let end = start + duration;
+  if (end > latestMinutes) {
+    end = latestMinutes;
+    start = Math.max(end - duration, earliestMinutes);
+    duration = end - start;
+  }
+  return normalizeTimeWindow({
+    startTime: formatMinutesToTime(start),
+    endTime: formatMinutesToTime(end),
+  });
+}
 
 /** 保存済みセッションなど欠損値を補正（未指定時はフィルタなし相当の 0〜120分） */
 export function normalizeTravelTimeRange(
@@ -282,24 +461,42 @@ export type SessionChoices = {
   moods: Mood[];
   /** グルメ選択時に必須。選んだジャンルの飲食店のみ提案 */
   foodCategories: FoodCategory[];
+  /**
+   * スポットの half/full フィルタ用（timeWindow から導出）。
+   * UI では timeWindow を編集する。
+   */
   duration: Duration;
+  /** 何時から何時までお出かけするか */
+  timeWindow: DayTimeWindow;
   budget: Budget;
   transport: Transport;
-  /** 拠点からの概算移動時間（分）の範囲 */
+  /**
+   * 移動時間（分）の範囲。
+   * destination 未設定時は拠点から、設定時は行き先中心からの域内探索。
+   */
   travelTimeRange: TravelTimeRange;
   preferIndoor: boolean;
+  /** 行きたい地域。null なら拠点周辺 */
+  destination: DestinationRegion | null;
 };
 
 export function normalizeSessionChoices(
   choices: SessionChoices & {
     travelTimeRange?: TravelTimeRange;
     foodCategories?: FoodCategory[];
+    destination?: DestinationRegion | null;
+    timeWindow?: DayTimeWindow;
+    duration?: Duration;
   },
 ): SessionChoices {
+  const timeWindow = normalizeTimeWindow(choices.timeWindow, choices.duration);
   return {
     ...choices,
     foodCategories: normalizeFoodCategories(choices.foodCategories),
     travelTimeRange: normalizeTravelTimeRange(choices.travelTimeRange),
+    destination: normalizeDestination(choices.destination),
+    timeWindow,
+    duration: durationFromTimeWindow(timeWindow),
   };
 }
 
@@ -373,6 +570,63 @@ export type HomeBase = {
   lat: number;
   lng: number;
 };
+
+/** 行きたい地域（探索の中心。未選択時は拠点周辺） */
+export type DestinationRegion = {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+};
+
+/** 東海・関西の行き先プリセット */
+export const DESTINATION_PRESETS: DestinationRegion[] = [
+  { id: "nagoya", label: "名古屋市内", lat: 35.1709, lng: 136.8815 },
+  { id: "sakae", label: "栄・名城", lat: 35.1707, lng: 136.9085 },
+  { id: "inuyama", label: "犬山", lat: 35.3884, lng: 136.9394 },
+  { id: "seto", label: "瀬戸・長久手", lat: 35.1841, lng: 137.0508 },
+  { id: "toyota", label: "豊田", lat: 35.0822, lng: 137.1568 },
+  { id: "gifu", label: "岐阜・長良川", lat: 35.4232, lng: 136.7606 },
+  { id: "takayama", label: "飛騨高山", lat: 36.1461, lng: 137.2522 },
+  { id: "ise", label: "伊勢・志摩", lat: 34.4851, lng: 136.7092 },
+  { id: "hamamatsu", label: "浜松", lat: 34.7108, lng: 137.7261 },
+  { id: "kyoto", label: "京都", lat: 35.0116, lng: 135.7681 },
+  { id: "osaka", label: "大阪", lat: 34.6937, lng: 135.5023 },
+  { id: "kobe", label: "神戸", lat: 34.6901, lng: 135.1956 },
+  { id: "nara", label: "奈良", lat: 34.6851, lng: 135.8048 },
+  { id: "himeji", label: "姫路", lat: 34.8394, lng: 134.6939 },
+  { id: "otsu", label: "大津・琵琶湖", lat: 35.0117, lng: 135.8686 },
+];
+
+/** 行き先を選んだときの域内探索の既定（分） */
+export const DEFAULT_DESTINATION_TRAVEL_RANGE: TravelTimeRange = {
+  minMinutes: 0,
+  maxMinutes: 45,
+};
+
+export function normalizeDestination(
+  value: DestinationRegion | null | undefined,
+): DestinationRegion | null {
+  if (!value || typeof value !== "object") return null;
+  if (
+    typeof value.id !== "string" ||
+    typeof value.label !== "string" ||
+    typeof value.lat !== "number" ||
+    typeof value.lng !== "number" ||
+    !Number.isFinite(value.lat) ||
+    !Number.isFinite(value.lng)
+  ) {
+    return null;
+  }
+  const preset = DESTINATION_PRESETS.find((p) => p.id === value.id);
+  if (preset) return preset;
+  return {
+    id: value.id.slice(0, 40),
+    label: value.label.slice(0, 40),
+    lat: value.lat,
+    lng: value.lng,
+  };
+}
 
 /** 提案から除外したスポット（戻す用に名前を保持） */
 export type ExcludedPlace = {

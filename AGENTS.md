@@ -18,7 +18,7 @@
 weekend-planner/
 ├── app/                       # Next.js App Router ページ
 │   ├── page.tsx               # ホーム
-│   ├── decide/page.tsx        # 4ステップウィザード
+│   ├── decide/page.tsx        # 5ステップウィザード（行き先含む）
 │   ├── results/page.tsx       # プラン結果 + 差し替え候補
 │   ├── p/[id]/page.tsx       # 共有プラン（閲覧専用）
 │   ├── favorites/page.tsx     # お気に入り管理
@@ -32,6 +32,7 @@ weekend-planner/
 ├── lib/
 │   ├── types.ts               # ★ 全データ型はここに集約
 │   ├── storage.ts             # localStorage CRUD
+│   ├── destination.ts         # 行き先 → 探索中心
 │   ├── places.ts              # シードデータ + 拡張マージ
 │   ├── plan.ts                # 半日/終日プラン自動生成
 │   ├── scoring.ts             # フィルタ + スコアリング
@@ -56,6 +57,8 @@ weekend-planner/
 | スコアの重みを調整 | [`lib/scoring.ts`](lib/scoring.ts) の `scorePlace` 関数 |
 | プラン組み立て | [`lib/plan.ts`](lib/plan.ts) の `buildDayPlan` |
 | ウィザードのステップ追加/変更 | [`app/decide/page.tsx`](app/decide/page.tsx) と [`components/wizard/`](components/wizard/) |
+| 行きたい地域の追加 | [`lib/types.ts`](lib/types.ts) の `DESTINATION_PRESETS` + [`components/wizard/DestinationStep.tsx`](components/wizard/DestinationStep.tsx) |
+| かけたい時間・開始終了 | [`lib/types.ts`](lib/types.ts) の `DayTimeWindow` + [`components/wizard/TimeWindowControls.tsx`](components/wizard/TimeWindowControls.tsx) / スロット分割は [`lib/plan.ts`](lib/plan.ts) |
 | 気分カテゴリの追加 | [`lib/types.ts`](lib/types.ts) の `Mood` 型 + `MOOD_LABELS` + [`components/wizard/MoodStep.tsx`](components/wizard/MoodStep.tsx) |
 | 拠点プリセットの追加 | [`app/settings/page.tsx`](app/settings/page.tsx) の `HOME_PRESETS` |
 | 天気判定の閾値 | [`lib/weather.ts`](lib/weather.ts) の `shouldPreferIndoor` |
