@@ -446,10 +446,13 @@ export default function ResultsPage() {
   return (
     <div className="flex flex-col min-h-screen pb-28">
       <header className="px-6 pt-4 safe-top animate-rise">
-        <Link href="/" className="text-sm text-muted min-h-11 inline-flex items-center">
+        <Link href="/" className="text-sm font-semibold text-[var(--accent-deep)] min-h-11 inline-flex items-center">
           ホーム
         </Link>
-        <h1 className="mt-3 font-display text-[1.75rem] font-semibold text-[var(--ink)]">
+        <p className="mt-3 text-xs font-semibold tracking-wide text-[var(--warm)]">
+          できたよ
+        </p>
+        <h1 className="mt-1 font-display text-[1.85rem] font-semibold text-[var(--ink)]">
           今日のプラン
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">

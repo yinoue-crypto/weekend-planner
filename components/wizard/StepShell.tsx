@@ -30,37 +30,34 @@ export default function StepShell({
   return (
     <div className="flex flex-col min-h-screen">
       <div className="px-6 pt-4 safe-top">
-        <div className="flex items-center justify-between gap-3 text-sm text-muted">
+        <div className="flex items-center justify-between gap-3 text-sm">
           {onBack ? (
             <button
               type="button"
               onClick={onBack}
-              className="shrink-0 min-h-11 flex items-center active:opacity-70"
+              className="shrink-0 min-h-11 flex items-center font-semibold text-[var(--accent-deep)] active:opacity-70"
             >
               戻る
             </button>
           ) : (
             <Link
               href="/"
-              className="shrink-0 min-h-11 flex items-center active:opacity-70"
+              className="shrink-0 min-h-11 flex items-center font-semibold text-[var(--accent-deep)] active:opacity-70"
             >
               ホーム
             </Link>
           )}
-          <span className="tabular-nums tracking-wide text-xs">
+          <span className="rounded-full bg-[var(--warm-soft)] px-3 py-1 text-xs font-bold tabular-nums tracking-wide text-[var(--warm)]">
             {step} / {total}
           </span>
         </div>
-        <div className="mt-3 h-[2px] overflow-hidden bg-[var(--line)]">
-          <div
-            className="h-full bg-[var(--accent)] transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            style={{ width: `${progress}%` }}
-          />
+        <div className="progress-track mt-3">
+          <div className="progress-fill" style={{ width: `${progress}%` }} />
         </div>
       </div>
 
       <div className="flex-1 px-6 pt-8 pb-36 animate-rise">
-        <h1 className="font-display text-[1.75rem] leading-snug font-semibold text-[var(--ink)]">
+        <h1 className="font-display text-[1.85rem] leading-snug font-semibold text-[var(--ink)]">
           {title}
         </h1>
         {subtitle ? (
@@ -69,7 +66,7 @@ export default function StepShell({
         <div className="mt-8">{children}</div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 mx-auto max-w-md bg-gradient-to-t from-[var(--linen)] via-[var(--linen)]/95 to-transparent px-6 pt-8 pb-6 safe-bottom">
+      <div className="fixed inset-x-0 bottom-0 mx-auto max-w-md bg-gradient-to-t from-[var(--linen)] via-[color-mix(in_srgb,var(--linen)_92%,transparent)] to-transparent px-6 pt-10 pb-6 safe-bottom">
         <button
           type="button"
           onClick={onNext}

@@ -42,19 +42,21 @@ export default function WeatherBanner({ home }: Props) {
   }
 
   return (
-    <div className="flex items-end justify-between gap-4 border-t border-[var(--line)] pt-6">
+    <div className="flex items-end justify-between gap-4">
       <div>
-        <p className="text-xs tracking-wider text-muted">{home.label} · 今日</p>
+        <p className="text-xs font-semibold tracking-wider text-[var(--accent-deep)]">
+          {home.label} · 今日
+        </p>
         <p className="mt-1 font-display text-xl text-[var(--ink)]">
           {snapshot.description}
         </p>
       </div>
-      <div className="text-right">
+      <div className="text-right rounded-[var(--radius-md)] bg-[var(--pop-soft)] px-3 py-2">
         <p className="font-display text-2xl tabular-nums text-[var(--ink)]">
           {snapshot.temperatureC}
           <span className="ml-0.5 text-base text-muted">℃</span>
         </p>
-        <p className="mt-0.5 text-xs text-muted tabular-nums">
+        <p className="mt-0.5 text-xs font-medium text-muted tabular-nums">
           降水 {snapshot.precipitationProbability}%
         </p>
       </div>

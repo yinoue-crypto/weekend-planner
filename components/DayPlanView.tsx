@@ -60,12 +60,23 @@ export default function DayPlanView({
   return (
     <section className="animate-rise surface-panel overflow-hidden">
       <div className="px-5 pt-6 pb-5 border-b border-[var(--line)]">
-        <p className="text-xs tracking-wider text-muted">
-          {timeWindow.startTime}〜{timeWindow.endTime} · {hoursLabel}
-          {plan.weather ? ` · ${plan.weather.description}` : ""}
-          {plan.generatedBy === "gemini" ? " · Gemini" : ""}
+        <p className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold tracking-wide">
+          <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[var(--accent-deep)]">
+            {timeWindow.startTime}〜{timeWindow.endTime}
+          </span>
+          <span className="rounded-full bg-[var(--warm-soft)] px-2.5 py-1 text-[var(--warm)]">
+            {hoursLabel}
+          </span>
+          {plan.weather ? (
+            <span className="text-muted font-medium">{plan.weather.description}</span>
+          ) : null}
+          {plan.generatedBy === "gemini" ? (
+            <span className="rounded-full bg-[var(--pop-soft)] px-2.5 py-1 text-[var(--ink)]">
+              Gemini
+            </span>
+          ) : null}
         </p>
-        <h2 className="mt-2 font-display text-2xl leading-snug font-semibold text-[var(--ink)]">
+        <h2 className="mt-3 font-display text-2xl leading-snug font-semibold text-[var(--ink)]">
           {plan.title}
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">{plan.summary}</p>
