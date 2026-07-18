@@ -82,7 +82,7 @@ export default function HomePage() {
             {weekend ? "今日、どこへ行く。" : "次の週末を、決める。"}
           </p>
           <p className="animate-rise-delay-2 mt-3 max-w-[18rem] text-sm leading-relaxed text-muted">
-            家族の気分と天気から、半日〜終日のコースを自動で組み立てます。
+            行きたい地域と気分から、半日〜終日のコースをAIが組み立てます。
           </p>
 
           <div className="animate-rise-delay-2 mt-10 flex flex-col gap-3">
