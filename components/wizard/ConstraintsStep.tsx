@@ -1,28 +1,29 @@
 "use client";
 
 import Chip from "./Chip";
+import TimeWindowControls from "./TimeWindowControls";
 import TravelTimeRangeSlider from "./TravelTimeRangeSlider";
-import type { Budget, Duration, Transport, TravelTimeRange } from "@/lib/types";
+import type {
+  Budget,
+  DayTimeWindow,
+  Transport,
+  TravelTimeRange,
+} from "@/lib/types";
 
 type Props = {
-  duration: Duration;
+  timeWindow: DayTimeWindow;
   budget: Budget;
   transport: Transport;
   travelTimeRange: TravelTimeRange;
   /** 行き先名。あると移動時間スライダーを域内探索向けの文言に */
   destinationLabel?: string | null;
   onChange: (next: {
-    duration?: Duration;
+    timeWindow?: DayTimeWindow;
     budget?: Budget;
     transport?: Transport;
     travelTimeRange?: TravelTimeRange;
   }) => void;
 };
-
-const DURATION_OPTS: { value: Duration; label: string }[] = [
-  { value: "half", label: "半日（〜4時間）" },
-  { value: "full", label: "1日たっぷり" },
-];
 
 const BUDGET_OPTS: { value: Budget; label: string }[] = [
   { value: "free", label: "無料中心" },
@@ -38,7 +39,7 @@ const TRANSPORT_OPTS: { value: Transport; label: string }[] = [
 ];
 
 export default function ConstraintsStep({
-  duration,
+  timeWindow,
   budget,
   transport,
   travelTimeRange,
@@ -49,17 +50,10 @@ export default function ConstraintsStep({
     <div className="space-y-8">
       <div>
         <h2 className="text-xs tracking-wider text-muted mb-3">時間</h2>
-        <div className="grid grid-cols-2 gap-2.5">
-          {DURATION_OPTS.map((opt) => (
-            <Chip
-              key={opt.value}
-              selected={duration === opt.value}
-              onClick={() => onChange({ duration: opt.value })}
-            >
-              {opt.label}
-            </Chip>
-          ))}
-        </div>
+        <TimeWindowControls
+          value={timeWindow}
+          onChange={(timeWindow) => onChange({ timeWindow })}
+        />
       </div>
 
       <div>

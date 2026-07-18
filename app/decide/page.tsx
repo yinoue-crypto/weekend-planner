@@ -20,8 +20,8 @@ import {
 } from "@/lib/storage";
 import type {
   Budget,
+  DayTimeWindow,
   DestinationRegion,
-  Duration,
   FamilyProfile,
   FoodCategory,
   HomeBase,
@@ -33,9 +33,12 @@ import type {
 } from "@/lib/types";
 import {
   DEFAULT_DESTINATION_TRAVEL_RANGE,
+  DEFAULT_TIME_WINDOW,
   DEFAULT_TRAVEL_TIME_RANGE,
+  durationFromTimeWindow,
   normalizeDestination,
   normalizeFoodCategories,
+  normalizeTimeWindow,
   normalizeTravelTimeRange,
 } from "@/lib/types";
 
@@ -49,7 +52,7 @@ export default function DecidePage() {
   const [destination, setDestination] = useState<DestinationRegion | null>(null);
   const [moods, setMoods] = useState<Mood[]>([]);
   const [foodCategories, setFoodCategories] = useState<FoodCategory[]>([]);
-  const [duration, setDuration] = useState<Duration>("half");
+  const [timeWindow, setTimeWindow] = useState<DayTimeWindow>(DEFAULT_TIME_WINDOW);
   const [budget, setBudget] = useState<Budget>("low");
   const [transport, setTransport] = useState<Transport>("car");
   const [travelTimeRange, setTravelTimeRange] = useState<TravelTimeRange>(
@@ -73,6 +76,11 @@ export default function DecidePage() {
     }
     if (last?.choices && "destination" in last.choices) {
       setDestination(normalizeDestination(last.choices.destination));
+    }
+    if (last?.choices) {
+      setTimeWindow(
+        normalizeTimeWindow(last.choices.timeWindow, last.choices.duration),
+      );
     }
   }, []);
 
@@ -105,11 +113,13 @@ export default function DecidePage() {
       setStep(step + 1);
       return;
     }
+    const normalizedWindow = normalizeTimeWindow(timeWindow);
     const session: SessionChoices = {
       family,
       moods,
       foodCategories: normalizeFoodCategories(foodCategories),
-      duration,
+      duration: durationFromTimeWindow(normalizedWindow),
+      timeWindow: normalizedWindow,
       budget,
       transport,
       travelTimeRange: normalizeTravelTimeRange(travelTimeRange),
@@ -192,13 +202,13 @@ export default function DecidePage() {
           onNext={goNext}
         >
           <ConstraintsStep
-            duration={duration}
+            timeWindow={timeWindow}
             budget={budget}
             transport={transport}
             travelTimeRange={travelTimeRange}
             destinationLabel={destination?.label ?? null}
             onChange={(next) => {
-              if (next.duration) setDuration(next.duration);
+              if (next.timeWindow) setTimeWindow(next.timeWindow);
               if (next.budget) setBudget(next.budget);
               if (next.transport) setTransport(next.transport);
               if (next.travelTimeRange) setTravelTimeRange(next.travelTimeRange);

@@ -38,6 +38,9 @@ import type {
 } from "@/lib/types";
 import {
   normalizeSessionChoices,
+  formatDurationHoursLabel,
+  normalizeTimeWindow,
+  timeWindowDurationMinutes,
   MAX_SUGGESTION_RESULTS,
   TRAVEL_TIME_LIMITS,
 } from "@/lib/types";
@@ -431,7 +434,14 @@ export default function ResultsPage() {
     ? formatFoodCategoryLabels(session.choices.foodCategories)
     : null;
 
-  const durationLabel = session.choices.duration === "full" ? "終日" : "半日";
+  const timeWindow = normalizeTimeWindow(
+    session.choices.timeWindow,
+    session.choices.duration,
+  );
+  const hoursLabel = formatDurationHoursLabel(
+    timeWindowDurationMinutes(timeWindow),
+  );
+  const scheduleLabel = `${timeWindow.startTime}〜${timeWindow.endTime}`;
 
   return (
     <div className="flex flex-col min-h-screen pb-28">
@@ -448,8 +458,8 @@ export default function ResultsPage() {
             : planLoading
               ? `${searchCenter.label}でプランを整えています…`
               : planMeta?.usedGemini
-                ? `${searchCenter.label} · ${durationLabel} · Gemini`
-                : `${searchCenter.label}の${durationLabel}コースを組み立てました`}
+                ? `${searchCenter.label} · ${scheduleLabel} · Gemini`
+                : `${searchCenter.label} · ${scheduleLabel}（${hoursLabel}）`}
           {enrichedRanked.length > 0 ? ` · 候補${enrichedRanked.length}` : ""}
         </p>
         {catalogMeta.radiusKm != null && !catalogMeta.loading ? (

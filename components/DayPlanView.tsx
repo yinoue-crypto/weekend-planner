@@ -5,7 +5,12 @@ import {
   googleMapsMultiStopUrl,
 } from "@/lib/googleMapsUrl";
 import type { DayPlan, Place, Transport } from "@/lib/types";
-import { PLAN_STOP_ROLE_LABELS } from "@/lib/types";
+import {
+  PLAN_STOP_ROLE_LABELS,
+  formatDurationHoursLabel,
+  normalizeTimeWindow,
+  timeWindowDurationMinutes,
+} from "@/lib/types";
 
 type Props = {
   plan: DayPlan;
@@ -44,12 +49,19 @@ export default function DayPlanView({
           mode,
         )
       : null;
+  const timeWindow = normalizeTimeWindow(
+    plan.choices.timeWindow,
+    plan.duration,
+  );
+  const hoursLabel = formatDurationHoursLabel(
+    timeWindowDurationMinutes(timeWindow),
+  );
 
   return (
     <section className="animate-rise surface-panel overflow-hidden">
       <div className="px-5 pt-6 pb-5 border-b border-[var(--line)]">
         <p className="text-xs tracking-wider text-muted">
-          {plan.duration === "full" ? "終日プラン" : "半日プラン"}
+          {timeWindow.startTime}〜{timeWindow.endTime} · {hoursLabel}
           {plan.weather ? ` · ${plan.weather.description}` : ""}
           {plan.generatedBy === "gemini" ? " · Gemini" : ""}
         </p>

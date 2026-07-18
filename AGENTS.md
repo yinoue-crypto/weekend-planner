@@ -58,6 +58,7 @@ weekend-planner/
 | プラン組み立て | [`lib/plan.ts`](lib/plan.ts) の `buildDayPlan` |
 | ウィザードのステップ追加/変更 | [`app/decide/page.tsx`](app/decide/page.tsx) と [`components/wizard/`](components/wizard/) |
 | 行きたい地域の追加 | [`lib/types.ts`](lib/types.ts) の `DESTINATION_PRESETS` + [`components/wizard/DestinationStep.tsx`](components/wizard/DestinationStep.tsx) |
+| かけたい時間・開始終了 | [`lib/types.ts`](lib/types.ts) の `DayTimeWindow` + [`components/wizard/TimeWindowControls.tsx`](components/wizard/TimeWindowControls.tsx) / スロット分割は [`lib/plan.ts`](lib/plan.ts) |
 | 気分カテゴリの追加 | [`lib/types.ts`](lib/types.ts) の `Mood` 型 + `MOOD_LABELS` + [`components/wizard/MoodStep.tsx`](components/wizard/MoodStep.tsx) |
 | 拠点プリセットの追加 | [`app/settings/page.tsx`](app/settings/page.tsx) の `HOME_PRESETS` |
 | 天気判定の閾値 | [`lib/weather.ts`](lib/weather.ts) の `shouldPreferIndoor` |

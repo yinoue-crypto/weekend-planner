@@ -40,7 +40,7 @@ export default function DestinationStep({ selected, onChange }: Props) {
           ))}
         </div>
         <p className="mt-3 text-xs text-muted leading-relaxed">
-          選んだ地域の周辺スポットから、AIが半日〜終日プランを組み立てます
+          選んだ地域の周辺スポットから、希望の時間帯でAIがプランを組み立てます
         </p>
       </div>
     </div>

@@ -15,6 +15,9 @@ import {
   FOOD_CATEGORY_LABELS,
   MOOD_LABELS,
   PLAN_STOP_ROLE_LABELS,
+  formatDurationHoursLabel,
+  normalizeTimeWindow,
+  timeWindowDurationMinutes,
 } from "./types";
 
 /** 最小コスト向け。必要なら GEMINI_MODEL で上書き */
@@ -101,10 +104,15 @@ function buildPrompt(input: {
     choices.foodCategories.length > 0
       ? choices.foodCategories.map((c) => FOOD_CATEGORY_LABELS[c]).join("、")
       : "なし";
-  const durationJa =
-    choices.duration === "full"
-      ? "終日(10:00-18:00)"
-      : "半日(10:00-15:30)";
+  const window = normalizeTimeWindow(choices.timeWindow, choices.duration);
+  const hoursLabel = formatDurationHoursLabel(timeWindowDurationMinutes(window));
+  const durationJa = `${hoursLabel}(${window.startTime}-${window.endTime})`;
+  const stopHint =
+    timeWindowDurationMinutes(window) >= 6 * 60
+      ? "3-4 stops"
+      : timeWindowDurationMinutes(window) >= 4 * 60
+        ? "2-3 stops"
+        : "2 stops";
 
   const destination = choices.destination;
   const areaLine = destination
@@ -115,11 +123,11 @@ function buildPrompt(input: {
 
 条件: ${areaLine} / ${familyLabel(choices)} / 気分:${moods} / グルメ:${foods} / 予算:${budgetLabel(choices.budget)} / 移動:${transportLabel(choices.transport)} / 屋内希望:${choices.preferIndoor ? "Y" : "N"} / 天気:${weather ? `${weather.description} 降水${weather.precipitationProbability}% ${weather.temperatureC}C` : "不明"}${varietyHint ? ` / ${varietyHint}` : ""}
 
-ルール: placeIdは候補idのみ・重複禁止・半日2-3/終日3-4 stops・終日orグルメならlunch1つ・roleはmorning|lunch|afternoon|evening・時刻HH:MM・tip40字以内・近い順優先・架空スポット禁止${destination ? `・titleとsummaryに「${destination.label}」を自然に含める・行き先内で無理なく回れる順` : ""}
+ルール: placeIdは候補idのみ・重複禁止・${stopHint}・時刻は${window.startTime}〜${window.endTime}内・グルメorランチ帯ならlunch1つ・roleはmorning|lunch|afternoon|evening・時刻HH:MM・tip40字以内・近い順優先・架空スポット禁止${destination ? `・titleとsummaryに「${destination.label}」を自然に含める・行き先内で無理なく回れる順` : ""}
 
 候補:${JSON.stringify(candidatePayload(candidates))}
 
-出力JSONのみ: {"title":"","summary":"","stops":[{"placeId":"","role":"morning","startLabel":"10:00","endLabel":"12:00","tip":""}]}`;
+出力JSONのみ: {"title":"","summary":"","stops":[{"placeId":"","role":"morning","startLabel":"${window.startTime}","endLabel":"","tip":""}]}`;
 }
 
 function parseAiJson(text: string): AiPlanDraft | null {

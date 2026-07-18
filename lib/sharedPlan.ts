@@ -92,6 +92,8 @@ export function parseDayPlan(raw: unknown): DayPlan | null {
         travelTimeRange?: SessionChoices["travelTimeRange"];
         foodCategories?: SessionChoices["foodCategories"];
         destination?: SessionChoices["destination"];
+        timeWindow?: SessionChoices["timeWindow"];
+        duration?: SessionChoices["duration"];
       },
     );
   } catch {
