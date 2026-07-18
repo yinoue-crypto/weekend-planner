@@ -60,29 +60,30 @@ export default function HomePage() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      {/* First viewport: one composition */}
-      <section className="relative flex min-h-[100svh] flex-col px-6 pt-8 pb-8 safe-top safe-bottom">
-        <div
-          className="pointer-events-none absolute inset-x-0 top-[18%] h-[42%] opacity-90"
-          aria-hidden
-        >
-          <div className="mx-auto h-full max-w-sm bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.45)_0%,transparent_70%)]" />
-          <div className="absolute inset-x-8 bottom-0 h-px bg-[linear-gradient(90deg,transparent,rgba(19,32,28,0.18),transparent)]" />
+      <section className="relative flex min-h-[100svh] flex-col overflow-hidden px-6 pt-8 pb-8 safe-top safe-bottom">
+        {/* Soft floating atmosphere — not cards, just color planes */}
+        <div className="pointer-events-none absolute inset-0" aria-hidden>
+          <div className="blob blob-coral animate-float left-[-12%] top-[12%] h-44 w-44 opacity-80" />
+          <div className="blob blob-mint animate-float-slow right-[-10%] top-[28%] h-52 w-52 opacity-90" />
+          <div className="blob blob-peach animate-float left-[28%] bottom-[18%] h-36 w-36 opacity-70" />
         </div>
 
-        <p className="animate-rise text-xs tracking-[0.18em] uppercase text-muted">
+        <p className="animate-rise relative z-[1] text-xs font-semibold tracking-[0.2em] text-[var(--accent-deep)]">
           {label}
         </p>
 
         <div className="relative z-[1] mt-auto mb-auto py-10">
-          <h1 className="animate-rise font-display text-[2.75rem] leading-[1.15] font-semibold text-[var(--ink)] sm:text-5xl">
+          <p className="animate-rise text-sm font-semibold text-[var(--warm)] tracking-wide">
+            わくわく週末
+          </p>
+          <h1 className="animate-rise-delay mt-2 font-display text-[3rem] leading-[1.1] font-semibold text-[var(--ink)] sm:text-5xl">
             週末ナビ
           </h1>
-          <p className="animate-rise-delay mt-4 max-w-[16rem] text-[1.05rem] leading-relaxed text-[var(--ink)]">
-            {weekend ? "今日、どこへ行く。" : "次の週末を、決める。"}
+          <p className="animate-rise-delay mt-4 max-w-[17rem] text-[1.1rem] leading-relaxed text-[var(--ink)]">
+            {weekend ? "今日、どこへ行こう？" : "次の週末、どこへ行こう？"}
           </p>
-          <p className="animate-rise-delay-2 mt-3 max-w-[18rem] text-sm leading-relaxed text-muted">
-            行きたい地域・時間帯・気分から、コースをAIが組み立てます。
+          <p className="animate-rise-delay-2 mt-3 max-w-[19rem] text-sm leading-relaxed text-muted">
+            行きたい地域と時間帯を選ぶだけ。家族の気分に合うコースをAIがすぐ組み立てます。
           </p>
 
           <div className="animate-rise-delay-2 mt-10 flex flex-col gap-3">
@@ -93,7 +94,7 @@ export default function HomePage() {
               <Link href="/favorites" className="btn-text min-h-11 inline-flex items-center">
                 お気に入り
                 {favoriteCount > 0 ? (
-                  <span className="ml-2 tabular-nums text-muted font-normal">
+                  <span className="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-[var(--warm-soft)] px-2 py-0.5 text-xs font-semibold tabular-nums text-[var(--warm)]">
                     {favoriteCount}
                   </span>
                 ) : null}
@@ -106,41 +107,44 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Below fold */}
       <section className="px-6 pb-12 space-y-8">
-        <div className="animate-fade">
+        <div className="animate-fade surface-panel px-5 py-5">
           <WeatherBanner home={home} />
         </div>
 
-        <div className="flex items-end justify-between gap-4 border-t border-[var(--line)] pt-8">
+        <div className="flex items-end justify-between gap-4">
           <div>
-            <p className="text-xs tracking-wider text-muted">カバー範囲</p>
-            <p className="mt-1 font-display text-lg text-[var(--ink)]">東海・関西</p>
+            <p className="text-xs font-semibold tracking-wider text-[var(--accent-deep)]">
+              カバー範囲
+            </p>
+            <p className="mt-1 font-display text-xl text-[var(--ink)]">東海・関西</p>
           </div>
-          <p className="text-sm tabular-nums text-muted">
+          <p className="rounded-[var(--radius-md)] bg-[var(--accent-soft)] px-3 py-2 text-sm font-semibold tabular-nums text-[var(--accent-deep)]">
             {catalog.total.toLocaleString("ja-JP")} spots
           </p>
         </div>
 
-        <div>
+        <div className="surface-panel overflow-hidden">
           <button
             type="button"
             onClick={() => setVisitedOpen((o) => !o)}
-            className="flex w-full min-h-11 items-center justify-between border-b border-[var(--line)] py-4 text-left"
+            className="flex w-full min-h-11 items-center justify-between px-5 py-4 text-left"
             aria-expanded={visitedOpen}
             aria-controls="visited-list-panel"
           >
-            <span className="font-medium text-[var(--ink)]">行った場所</span>
-            <span className="text-sm tabular-nums text-muted">{visited.length}</span>
+            <span className="font-semibold text-[var(--ink)]">行った場所</span>
+            <span className="rounded-full bg-[var(--pop-soft)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--ink)]">
+              {visited.length}
+            </span>
           </button>
           {visitedOpen ? (
-            <div id="visited-list-panel" className="pt-4 animate-fade">
+            <div id="visited-list-panel" className="border-t border-[var(--line)] px-5 pb-5 pt-4 animate-fade">
               <VisitedList visits={visited} home={home} compact grouped />
             </div>
           ) : null}
         </div>
 
-        <p className="pt-4 text-center text-[11px] tracking-wide text-muted">
+        <p className="pt-2 text-center text-[11px] tracking-wide text-muted">
           Weather · Open-Meteo　Map · Google
         </p>
       </section>
