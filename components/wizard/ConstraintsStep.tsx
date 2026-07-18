@@ -9,6 +9,8 @@ type Props = {
   budget: Budget;
   transport: Transport;
   travelTimeRange: TravelTimeRange;
+  /** 行き先名。あると移動時間スライダーを域内探索向けの文言に */
+  destinationLabel?: string | null;
   onChange: (next: {
     duration?: Duration;
     budget?: Budget;
@@ -40,6 +42,7 @@ export default function ConstraintsStep({
   budget,
   transport,
   travelTimeRange,
+  destinationLabel = null,
   onChange,
 }: Props) {
   return (
@@ -92,6 +95,7 @@ export default function ConstraintsStep({
       <TravelTimeRangeSlider
         transport={transport}
         value={travelTimeRange}
+        destinationLabel={destinationLabel}
         onChange={(travelTimeRange) => onChange({ travelTimeRange })}
       />
     </div>

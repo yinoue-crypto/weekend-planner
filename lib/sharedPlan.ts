@@ -91,6 +91,7 @@ export function parseDayPlan(raw: unknown): DayPlan | null {
       raw.choices as SessionChoices & {
         travelTimeRange?: SessionChoices["travelTimeRange"];
         foodCategories?: SessionChoices["foodCategories"];
+        destination?: SessionChoices["destination"];
       },
     );
   } catch {

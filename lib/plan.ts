@@ -78,16 +78,22 @@ function pickCandidate(
 function buildTitle(choices: SessionChoices, duration: SessionChoices["duration"]): string {
   const mood = choices.moods[0] ? MOOD_LABELS[choices.moods[0]] : "お出かけ";
   const span = duration === "full" ? "1日プラン" : "半日プラン";
-  return `${mood}の${span}`;
+  const dest = choices.destination?.label;
+  return dest ? `${dest}で${mood}の${span}` : `${mood}の${span}`;
 }
 
-function buildSummary(stops: PlanStop[], duration: SessionChoices["duration"]): string {
+function buildSummary(
+  stops: PlanStop[],
+  duration: SessionChoices["duration"],
+  destinationLabel?: string | null,
+): string {
   const names = stops.map((s) => s.place.name);
   if (names.length === 0) return "条件に合うコースを組めませんでした。";
+  const area = destinationLabel ? `${destinationLabel}の` : "";
   if (duration === "full") {
-    return `${names.join(" → ")} の終日コースです。`;
+    return `${area}${names.join(" → ")} の終日コースです。`;
   }
-  return `${names.join(" → ")} の半日コースです。`;
+  return `${area}${names.join(" → ")} の半日コースです。`;
 }
 
 /**
@@ -161,7 +167,7 @@ export function buildDayPlan(
 
   return {
     title: buildTitle(choices, choices.duration),
-    summary: buildSummary(stops, choices.duration),
+    summary: buildSummary(stops, choices.duration, choices.destination?.label),
     duration: choices.duration,
     home,
     choices,

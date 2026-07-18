@@ -285,21 +285,28 @@ export type SessionChoices = {
   duration: Duration;
   budget: Budget;
   transport: Transport;
-  /** 拠点からの概算移動時間（分）の範囲 */
+  /**
+   * 移動時間（分）の範囲。
+   * destination 未設定時は拠点から、設定時は行き先中心からの域内探索。
+   */
   travelTimeRange: TravelTimeRange;
   preferIndoor: boolean;
+  /** 行きたい地域。null なら拠点周辺 */
+  destination: DestinationRegion | null;
 };
 
 export function normalizeSessionChoices(
   choices: SessionChoices & {
     travelTimeRange?: TravelTimeRange;
     foodCategories?: FoodCategory[];
+    destination?: DestinationRegion | null;
   },
 ): SessionChoices {
   return {
     ...choices,
     foodCategories: normalizeFoodCategories(choices.foodCategories),
     travelTimeRange: normalizeTravelTimeRange(choices.travelTimeRange),
+    destination: normalizeDestination(choices.destination),
   };
 }
 
@@ -373,6 +380,63 @@ export type HomeBase = {
   lat: number;
   lng: number;
 };
+
+/** 行きたい地域（探索の中心。未選択時は拠点周辺） */
+export type DestinationRegion = {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+};
+
+/** 東海・関西の行き先プリセット */
+export const DESTINATION_PRESETS: DestinationRegion[] = [
+  { id: "nagoya", label: "名古屋市内", lat: 35.1709, lng: 136.8815 },
+  { id: "sakae", label: "栄・名城", lat: 35.1707, lng: 136.9085 },
+  { id: "inuyama", label: "犬山", lat: 35.3884, lng: 136.9394 },
+  { id: "seto", label: "瀬戸・長久手", lat: 35.1841, lng: 137.0508 },
+  { id: "toyota", label: "豊田", lat: 35.0822, lng: 137.1568 },
+  { id: "gifu", label: "岐阜・長良川", lat: 35.4232, lng: 136.7606 },
+  { id: "takayama", label: "飛騨高山", lat: 36.1461, lng: 137.2522 },
+  { id: "ise", label: "伊勢・志摩", lat: 34.4851, lng: 136.7092 },
+  { id: "hamamatsu", label: "浜松", lat: 34.7108, lng: 137.7261 },
+  { id: "kyoto", label: "京都", lat: 35.0116, lng: 135.7681 },
+  { id: "osaka", label: "大阪", lat: 34.6937, lng: 135.5023 },
+  { id: "kobe", label: "神戸", lat: 34.6901, lng: 135.1956 },
+  { id: "nara", label: "奈良", lat: 34.6851, lng: 135.8048 },
+  { id: "himeji", label: "姫路", lat: 34.8394, lng: 134.6939 },
+  { id: "otsu", label: "大津・琵琶湖", lat: 35.0117, lng: 135.8686 },
+];
+
+/** 行き先を選んだときの域内探索の既定（分） */
+export const DEFAULT_DESTINATION_TRAVEL_RANGE: TravelTimeRange = {
+  minMinutes: 0,
+  maxMinutes: 45,
+};
+
+export function normalizeDestination(
+  value: DestinationRegion | null | undefined,
+): DestinationRegion | null {
+  if (!value || typeof value !== "object") return null;
+  if (
+    typeof value.id !== "string" ||
+    typeof value.label !== "string" ||
+    typeof value.lat !== "number" ||
+    typeof value.lng !== "number" ||
+    !Number.isFinite(value.lat) ||
+    !Number.isFinite(value.lng)
+  ) {
+    return null;
+  }
+  const preset = DESTINATION_PRESETS.find((p) => p.id === value.id);
+  if (preset) return preset;
+  return {
+    id: value.id.slice(0, 40),
+    label: value.label.slice(0, 40),
+    lat: value.lat,
+    lng: value.lng,
+  };
+}
 
 /** 提案から除外したスポット（戻す用に名前を保持） */
 export type ExcludedPlace = {

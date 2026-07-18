@@ -74,6 +74,7 @@ export async function POST(request: Request) {
       body.choices as SessionChoices & {
         travelTimeRange?: SessionChoices["travelTimeRange"];
         foodCategories?: SessionChoices["foodCategories"];
+        destination?: SessionChoices["destination"];
       },
     );
   } catch {

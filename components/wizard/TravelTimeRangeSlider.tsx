@@ -7,6 +7,8 @@ import { TRAVEL_TIME_LIMITS } from "@/lib/types";
 type Props = {
   transport: Transport;
   value: TravelTimeRange;
+  /** 行き先があるときは「域内」の移動時間として説明する */
+  destinationLabel?: string | null;
   onChange: (range: TravelTimeRange) => void;
 };
 
@@ -25,7 +27,12 @@ function clampRange(minMinutes: number, maxMinutes: number): TravelTimeRange {
   return { minMinutes: lo, maxMinutes: hi };
 }
 
-export default function TravelTimeRangeSlider({ transport, value, onChange }: Props) {
+export default function TravelTimeRangeSlider({
+  transport,
+  value,
+  destinationLabel = null,
+  onChange,
+}: Props) {
   const { min, max, step } = TRAVEL_TIME_LIMITS;
   const { minMinutes, maxMinutes } = value;
   const span = max - min || 1;
@@ -42,12 +49,15 @@ export default function TravelTimeRangeSlider({ transport, value, onChange }: Pr
 
   const label = TRANSPORT_LABEL[transport];
   const isWideOpen = minMinutes <= min && maxMinutes >= max;
+  const title = destinationLabel
+    ? `${destinationLabel}からの${label}移動`
+    : `${label}の移動時間`;
 
   return (
     <div className="border border-[var(--line)] rounded-[var(--radius-lg)] bg-[color-mix(in_srgb,var(--paper)_75%,transparent)] px-4 py-4">
       <div className="flex items-baseline justify-between gap-2 mb-4">
         <p className="text-xs tracking-wider text-muted">
-          {label}の移動時間
+          {title}
         </p>
         <p className="text-sm font-semibold text-[var(--accent)] tabular-nums text-right">
           {isWideOpen ? (
@@ -101,7 +111,9 @@ export default function TravelTimeRangeSlider({ transport, value, onChange }: Pr
       </div>
 
       <p className="mt-3 text-xs text-muted leading-relaxed">
-        拠点からの直線距離を{label}の目安時間に換算します。左が最短、右が最長です。
+        {destinationLabel
+          ? `${destinationLabel}を中心に、直線距離を${label}の目安時間に換算します。地域内で回れる範囲です。`
+          : `拠点からの直線距離を${label}の目安時間に換算します。左が最短、右が最長です。`}
       </p>
     </div>
   );

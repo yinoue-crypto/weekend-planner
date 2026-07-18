@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import DayPlanView from "@/components/DayPlanView";
 import PlaceCard from "@/components/PlaceCard";
+import { resolveSearchCenter } from "@/lib/destination";
 import { formatTravelMinutes } from "@/lib/distance";
 import { formatFoodCategoryLabels, sessionWantsFood } from "@/lib/food";
 import { buildDayPlan } from "@/lib/plan";
@@ -97,15 +98,20 @@ export default function ResultsPage() {
     setExcluded(loadExcluded());
   }, [router]);
 
+  const searchCenter = useMemo(() => {
+    if (!home || !session) return null;
+    return resolveSearchCenter(home, session.choices.destination);
+  }, [home, session]);
+
   useEffect(() => {
-    if (!session || !home) return;
+    if (!session || !searchCenter) return;
     const controller = new AbortController();
     setCatalogMeta((m) => ({ ...m, loading: true, warning: undefined }));
 
     const includeFood = sessionWantsFood(session.choices) ? "1" : "0";
     const qs = new URLSearchParams({
-      lat: String(home.lat),
-      lng: String(home.lng),
+      lat: String(searchCenter.lat),
+      lng: String(searchCenter.lng),
       maxMinutes: String(session.choices.travelTimeRange.maxMinutes),
       transport: session.choices.transport,
       includeFood,
@@ -146,7 +152,7 @@ export default function ResultsPage() {
     })();
 
     return () => controller.abort();
-  }, [session, home]);
+  }, [session, searchCenter]);
 
   const favoriteIds = useMemo(
     () => new Set(favorites.map((p) => p.id)),
@@ -158,13 +164,13 @@ export default function ResultsPage() {
   );
 
   const allRanked: ScoredPlace[] = useMemo(() => {
-    if (!session || !home) return [];
+    if (!session || !searchCenter) return [];
     const places = mergePlaceCatalog({ favorites, liveOsm });
     return rankPlaces(
       places,
       session.choices,
       session.weather,
-      home,
+      searchCenter,
       visits,
       favoriteIds,
       excludedIds,
@@ -173,7 +179,7 @@ export default function ResultsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     session,
-    home,
+    searchCenter,
     visits,
     favoriteIds,
     excludedIds,
@@ -407,7 +413,7 @@ export default function ResultsPage() {
     }
   }
 
-  if (!session || !home) {
+  if (!session || !home || !searchCenter) {
     return (
       <div className="px-6 pt-10 text-center text-muted text-sm">読み込み中…</div>
     );
@@ -438,17 +444,17 @@ export default function ResultsPage() {
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           {catalogMeta.loading
-            ? "周辺スポットを取得中…"
+            ? `${searchCenter.label}周辺のスポットを取得中…`
             : planLoading
-              ? "プランを整えています…"
+              ? `${searchCenter.label}でプランを整えています…`
               : planMeta?.usedGemini
-                ? `${durationLabel}コース · Gemini`
-                : `${durationLabel}コースを組み立てました`}
+                ? `${searchCenter.label} · ${durationLabel} · Gemini`
+                : `${searchCenter.label}の${durationLabel}コースを組み立てました`}
           {enrichedRanked.length > 0 ? ` · 候補${enrichedRanked.length}` : ""}
         </p>
         {catalogMeta.radiusKm != null && !catalogMeta.loading ? (
           <p className="text-xs text-muted mt-1">
-            拠点から約{Math.round(catalogMeta.radiusKm)}km · ライブ
+            {searchCenter.label}から約{Math.round(catalogMeta.radiusKm)}km · ライブ
             {catalogMeta.liveCount}件
             {catalogMeta.placesEnrich ? " · Places補強" : ""}
           </p>
@@ -497,7 +503,7 @@ export default function ResultsPage() {
           <div className="surface-panel px-5 py-10 text-center">
             <p className="text-[var(--ink)]">条件に合うプランを組めませんでした。</p>
             <p className="mt-2 text-xs text-muted leading-relaxed">
-              行った場所・除外リストは提案に含めていません。拠点や移動時間を広げてみてください。
+              行った場所・除外リストは提案に含めていません。行き先や移動時間を変えてみてください。
             </p>
             <Link href="/decide" className="btn-text inline-flex min-h-11 items-center mt-4">
               条件をやり直す

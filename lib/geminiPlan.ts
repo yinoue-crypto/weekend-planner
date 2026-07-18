@@ -106,11 +106,16 @@ function buildPrompt(input: {
       ? "終日(10:00-18:00)"
       : "半日(10:00-15:30)";
 
+  const destination = choices.destination;
+  const areaLine = destination
+    ? `行き先${destination.label}(${destination.lat},${destination.lng})・拠点${home.label}・候補は行き先周辺`
+    : `拠点${home.label}(${home.lat},${home.lng})周辺`;
+
   return `家族向けお出かけプランナー。候補idのみ使用し${durationJa}コースをJSONで返す。
 
-条件: 拠点${home.label}(${home.lat},${home.lng}) / ${familyLabel(choices)} / 気分:${moods} / グルメ:${foods} / 予算:${budgetLabel(choices.budget)} / 移動:${transportLabel(choices.transport)} / 屋内希望:${choices.preferIndoor ? "Y" : "N"} / 天気:${weather ? `${weather.description} 降水${weather.precipitationProbability}% ${weather.temperatureC}C` : "不明"}${varietyHint ? ` / ${varietyHint}` : ""}
+条件: ${areaLine} / ${familyLabel(choices)} / 気分:${moods} / グルメ:${foods} / 予算:${budgetLabel(choices.budget)} / 移動:${transportLabel(choices.transport)} / 屋内希望:${choices.preferIndoor ? "Y" : "N"} / 天気:${weather ? `${weather.description} 降水${weather.precipitationProbability}% ${weather.temperatureC}C` : "不明"}${varietyHint ? ` / ${varietyHint}` : ""}
 
-ルール: placeIdは候補idのみ・重複禁止・半日2-3/終日3-4 stops・終日orグルメならlunch1つ・roleはmorning|lunch|afternoon|evening・時刻HH:MM・tip40字以内・近い順優先・架空スポット禁止
+ルール: placeIdは候補idのみ・重複禁止・半日2-3/終日3-4 stops・終日orグルメならlunch1つ・roleはmorning|lunch|afternoon|evening・時刻HH:MM・tip40字以内・近い順優先・架空スポット禁止${destination ? `・titleとsummaryに「${destination.label}」を自然に含める・行き先内で無理なく回れる順` : ""}
 
 候補:${JSON.stringify(candidatePayload(candidates))}
 
