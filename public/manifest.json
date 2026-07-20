@@ -2,10 +2,12 @@
   "name": "週末ナビ｜家族でどこ行く？",
   "short_name": "週末ナビ",
   "description": "気分と天気と家族構成をタップするだけで、今週末の行き先を3〜5件提案します。",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#FFF7ED",
-  "theme_color": "#FB923C",
+  "background_color": "#f2efe9",
+  "theme_color": "#1b6b62",
   "orientation": "portrait",
   "lang": "ja",
   "icons": [
@@ -32,6 +34,18 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "プランをつくる",
+      "url": "/decide",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

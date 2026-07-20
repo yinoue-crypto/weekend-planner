@@ -33,6 +33,16 @@ export type OsmElement = {
 const NAME_BLOCK =
   /^(.*)(コンビニ|ATM|ＡＴＭ|駐車場|トイレ|更衣室|券売機|自販機|コインランドリー|ガソリンスタンド|ENEOS|セブン|ローソン|ファミリーマート|ミニストップ|デイリーヤマザキ)(.*)$/i;
 
+/**
+ * 明らかな汎用チェーン・量販店（お出かけスポット提案として不適切な名称）。
+ * 部分一致で除外するため、誤爆しにくい固有性の高い語のみ載せる。
+ */
+const CHAIN_NAME_BLOCK =
+  /((?<![ァ-ヴー])イオン|アピタ|ピアゴ|ニトリ|ドン・キホーテ|ドンキホーテ|ラウンドワン|ROUND1|イトーヨーカドー|イトーヨーカ堂|ヨドバシカメラ|ビックカメラ|エディオン|ヤマダ電機|ヤマダデンキ|ケーズデンキ|ジョーシン|カインズ|コーナン|コメリ|ビバホーム|DCMカーマ|しまむら|西松屋|ユニクロ|ダイソー|セリア|キャンドゥ|業務スーパー|マックスバリュ|平和堂|ゆめタウン|ゲオ|TSUTAYA|ブックオフ|ハードオフ|オフハウス|トイザらス|タイトーステーション|ナムコ|GiGO|快活CLUB|カラオケ館|ビッグエコー|ジャンカラ|コート・ダジュール|まねきねこ)/i;
+
+/** 記号・数字始まりの名称を弾く（文字＝かな・漢字・英字などで始まること） */
+const NAME_MUST_START_WITH_LETTER = /^\p{L}/u;
+
 /** 分割クエリ（Overpass タイムアウト・接続切れ対策） */
 export function buildOverpassQueries(bbox = TOKAI_KANSAI_REGION_BBOX): string[] {
   const { south, west, north, east } = bbox;
@@ -58,14 +68,15 @@ export function buildAroundOverpassQueries(
 ): string[] {
   const r = Math.round(Math.min(Math.max(radiusM, 2000), 55_000));
   const around = `(around:${r},${lat},${lng})`;
+  // timeout はライブ側クライアントの1試行タイムアウト(12s)に合わせる
   const queries = [
-    `[out:json][timeout:25];(nwr["tourism"~"^(museum|attraction|zoo|aquarium|theme_park|gallery|viewpoint)$"]["name"]${around};);out center tags;`,
-    `[out:json][timeout:25];(nwr["leisure"~"^(garden|playground|nature_reserve|water_park)$"]["name"]${around};nwr["leisure"="park"]["name"]["wikipedia"]${around};nwr["leisure"="park"]["name"]["website"]${around};);out center tags;`,
-    `[out:json][timeout:25];(nwr["historic"~"^(castle|monument|archaeological_site|ruins|temple|shrine)$"]["name"]${around};);out center tags;`,
+    `[out:json][timeout:12];(nwr["tourism"~"^(museum|attraction|zoo|aquarium|theme_park|gallery|viewpoint)$"]["name"]${around};);out center tags;`,
+    `[out:json][timeout:12];(nwr["leisure"~"^(garden|playground|nature_reserve|water_park)$"]["name"]${around};nwr["leisure"="park"]["name"]["wikipedia"]${around};nwr["leisure"="park"]["name"]["website"]${around};);out center tags;`,
+    `[out:json][timeout:12];(nwr["historic"~"^(castle|monument|archaeological_site|ruins|temple|shrine)$"]["name"]${around};);out center tags;`,
   ];
   if (includeFood) {
     queries.push(
-      `[out:json][timeout:25];(nwr["amenity"~"^(restaurant|cafe)$"]["cuisine"]["name"]${around};);out center tags;`,
+      `[out:json][timeout:12];(nwr["amenity"~"^(restaurant|cafe)$"]["cuisine"]["name"]${around};);out center tags;`,
     );
   }
   return queries;
@@ -85,6 +96,14 @@ export function shouldIncludeOsmTags(tags: Record<string, string>): boolean {
   if (tags.leisure === "park") {
     return Boolean(tags.wikipedia || tags.wikidata || tags.website);
   }
+  if (tags.leisure === "playground") {
+    // 「◯◯広場/ひろば」だけの街区公園の遊具広場が候補の大半を占めるため、
+    // 裏付け（wikipedia/website 等）がある場合のみ残す
+    const nm = tags["name:ja"]?.trim() || tags.name?.trim() || "";
+    if (/広場|ひろば/.test(nm)) {
+      return Boolean(tags.wikipedia || tags.wikidata || tags.website);
+    }
+  }
   if (tags.historic) {
     return HISTORIC_ALLOW.has(tags.historic);
   }
@@ -102,8 +121,11 @@ function pickName(tags: Record<string, string>): string | null {
     tags.name?.trim() ||
     tags["name:en"]?.trim() ||
     null;
-  if (!name || name.length < 2) return null;
+  // 3文字未満・記号/数字始まりは無意味な名称として除外
+  if (!name || name.length < 3) return null;
+  if (!NAME_MUST_START_WITH_LETTER.test(name)) return null;
   if (NAME_BLOCK.test(name)) return null;
+  if (CHAIN_NAME_BLOCK.test(name)) return null;
   return name.slice(0, 80);
 }
 
@@ -136,11 +158,17 @@ function inferFromTourism(
 ): { tags: PlaceTag[]; moods: Mood[]; ageMin?: AgeGroup } {
   switch (tourism) {
     case "museum":
-    case "gallery":
       return {
         tags: ["indoor", "museum", "rainy-day", "kids-ok", "teens-ok"],
         moods: ["culture", "learn"],
         ageMin: "toddler",
+      };
+    case "gallery":
+      // ギャラリーは子連れ向きとは限らないため kids-ok を自動付与しない
+      return {
+        tags: ["indoor", "art", "rainy-day", "teens-ok"],
+        moods: ["culture", "learn"],
+        ageMin: "elementary",
       };
     case "zoo":
       return {

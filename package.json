@@ -1,13 +1,15 @@
 {
   "name": "weekend-planner",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/gen-catalog-stats.mjs && node scripts/stamp-sw.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "import:osm": "tsx scripts/import-osm-places.ts"
+    "lint": "eslint .",
+    "test": "vitest run",
+    "import:osm": "tsx scripts/import-osm-places.ts && node scripts/gen-catalog-stats.mjs"
   },
   "dependencies": {
     "next": "16.2.6",
@@ -19,8 +21,11 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.6",
     "tailwindcss": "^4",
     "tsx": "^4.19.4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3"
   }
 }

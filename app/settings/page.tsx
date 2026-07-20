@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import FamilySyncSetupGuide from "@/components/FamilySyncSetupGuide";
 import FamilyStep from "@/components/wizard/FamilyStep";
 import {
@@ -27,6 +27,7 @@ import {
   saveHome,
   saveSyncCode,
 } from "@/lib/storage";
+import type { SyncMeta } from "@/lib/storage";
 import { resolveGoogleMapsInput } from "@/lib/googleMapsUrl";
 import type { FamilyProfile, HomeBase } from "@/lib/types";
 
@@ -51,13 +52,19 @@ export default function SettingsPage() {
   const [homeLat, setHomeLat] = useState("");
   const [homeLng, setHomeLng] = useState("");
   const [homeSaving, setHomeSaving] = useState(false);
-  const [importJson, setImportJson] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [syncCodeInput, setSyncCodeInput] = useState("");
+  const [savedSyncCode, setSavedSyncCode] = useState<string | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<string | null>(null);
   const [syncAvailable, setSyncAvailable] = useState<boolean | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncRechecking, setSyncRechecking] = useState(false);
-  const [syncMeta, setSyncMeta] = useState(loadSyncMeta());
+  // SSRとクライアントで値がズレるため、初期値は固定しuseEffect内でloadする
+  const [syncMeta, setSyncMeta] = useState<SyncMeta>({
+    lastSyncedAt: null,
+    lastError: null,
+  });
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setFamily(loadFamily());
@@ -67,8 +74,26 @@ export default function SettingsPage() {
       setHomeLabel(saved.label);
     }
     const code = loadSyncCode();
-    if (code) setSyncCodeInput(code);
+    if (code) {
+      setSyncCodeInput(code);
+      setSavedSyncCode(code);
+    }
+    setSyncMeta(loadSyncMeta());
     void checkSyncAvailable().then(setSyncAvailable);
+
+    // 招待リンク（/settings?family=CODE）で開かれた場合
+    const invited = new URLSearchParams(window.location.search)
+      .get("family")
+      ?.trim()
+      .toUpperCase();
+    if (invited && isValidFamilyCode(invited)) {
+      if (invited === code) {
+        clearFamilyQuery();
+        flash(`すでに家族コード ${invited} に参加しています`);
+      } else {
+        setPendingInvite(invited);
+      }
+    }
   }, []);
 
   function flash(msg: string) {
@@ -154,26 +179,47 @@ export default function SettingsPage() {
 
   function handleExport() {
     const json = exportAll();
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(json).then(() => flash("クリップボードにコピーしました"));
-    } else {
-      flash("コピーに失敗");
-    }
+    const blob = new Blob([json], { type: "application/json" });
+    const blobUrl = URL.createObjectURL(blob);
+    const now = new Date();
+    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(
+      now.getDate(),
+    ).padStart(2, "0")}`;
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = `shuumatsu-navi-backup-${ymd}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    flash("バックアップファイルを保存しました");
   }
 
-  function handleImport() {
-    if (!importJson.trim()) return;
-    const ok = importAll(importJson);
+  async function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // 同じファイルを再選択できるようにリセット
+    if (!file) return;
+    let text = "";
+    try {
+      text = await file.text();
+    } catch {
+      flash("ファイルを読み込めませんでした");
+      return;
+    }
+    const ok = importAll(text);
     if (ok) {
       setFamily(loadFamily());
       setHome(loadHome());
-      setImportJson("");
-      if (loadSyncCode()) {
+      setSyncMeta(loadSyncMeta());
+      const code = loadSyncCode();
+      if (code) {
+        setSyncCodeInput(code);
+        setSavedSyncCode(code);
         void pullAndMerge().then(() => refreshSyncMeta());
       }
-      flash("インポートしました");
+      flash("バックアップを読み込みました");
     } else {
-      flash("JSONの形式が不正です");
+      flash("ファイルの形式が不正です（エクスポートしたJSONを選んでください）");
     }
   }
 
@@ -219,6 +265,7 @@ export default function SettingsPage() {
       return;
     }
     saveSyncCode(code);
+    setSavedSyncCode(code);
     void pullAndMerge().then((r) => {
       refreshSyncMeta();
       if (r === "ok") flash("家族コードを保存して同期しました");
@@ -228,13 +275,81 @@ export default function SettingsPage() {
   }
 
   function handleNewSyncCode() {
+    const existing = loadSyncCode();
+    if (
+      existing &&
+      !confirm(
+        `本当に新しいコードに切り替えますか？\n今の家族（${existing}）とはつながらなくなります。`,
+      )
+    ) {
+      return;
+    }
     const code = generateFamilyCode();
     setSyncCodeInput(code);
+    setSavedSyncCode(code);
     saveSyncCode(code);
     void pullAndMerge().then(() => {
       refreshSyncMeta();
       flash(`新しいコードを発行: ${code}`);
     });
+  }
+
+  function clearFamilyQuery() {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("family")) return;
+    url.searchParams.delete("family");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
+
+  async function handleInviteFamily() {
+    const code = savedSyncCode;
+    if (!code) {
+      flash("先に家族コードを保存してください");
+      return;
+    }
+    const inviteUrl = `${window.location.origin}/settings?family=${encodeURIComponent(code)}`;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "週末ナビ 家族招待",
+          text: `週末ナビの家族コード「${code}」に参加してね`,
+          url: inviteUrl,
+        });
+      } catch {
+        // 共有シートのキャンセルは無視
+      }
+      return;
+    }
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        flash("招待リンクをコピーしました。家族に送ってください");
+        return;
+      } catch {
+        // クリップボード不可なら下のフォールバックへ
+      }
+    }
+    flash(`このリンクを家族に送ってください: ${inviteUrl}`);
+  }
+
+  function handleAcceptInvite() {
+    const code = pendingInvite;
+    if (!code) return;
+    saveSyncCode(code);
+    setSyncCodeInput(code);
+    setSavedSyncCode(code);
+    setPendingInvite(null);
+    clearFamilyQuery();
+    void pullAndMerge().then((r) => {
+      refreshSyncMeta();
+      if (r === "error") flash(loadSyncMeta().lastError ?? "参加しましたが同期に失敗しました");
+      else flash(`家族コード ${code} に参加しました！`);
+    });
+  }
+
+  function handleDeclineInvite() {
+    setPendingInvite(null);
+    clearFamilyQuery();
   }
 
   async function handleSyncNow() {
@@ -260,6 +375,7 @@ export default function SettingsPage() {
     if (!confirm("家族コードをこの端末から削除しますか？（クラウドのデータは残ります）")) return;
     clearSyncCode();
     setSyncCodeInput("");
+    setSavedSyncCode(null);
     refreshSyncMeta();
     flash("家族コードを解除しました");
   }
@@ -333,6 +449,15 @@ export default function SettingsPage() {
             {syncBusy ? "同期中…" : "🔄 今すぐ同期"}
           </button>
         </div>
+        {savedSyncCode ? (
+          <button
+            type="button"
+            onClick={handleInviteFamily}
+            className="mt-2 w-full rounded-xl bg-stone-800 dark:bg-stone-600 text-white font-bold py-3 text-sm active:scale-[0.98] min-h-11"
+          >
+            📨 家族を招待（リンクを送る）
+          </button>
+        ) : null}
         {syncMeta.lastSyncedAt ? (
           <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
             最終同期:{" "}
@@ -350,7 +475,7 @@ export default function SettingsPage() {
         <button
           type="button"
           onClick={handleClearSyncCode}
-          className="mt-3 w-full text-xs text-stone-500 dark:text-stone-400 underline"
+          className="mt-3 w-full min-h-11 text-xs text-stone-500 dark:text-stone-400 underline"
         >
           この端末の家族コードを解除
         </button>
@@ -364,7 +489,7 @@ export default function SettingsPage() {
         <button
           type="button"
           onClick={handleSaveFamily}
-          className="mt-4 w-full rounded-xl bg-orange-500 text-white font-bold py-3 active:scale-[0.98]"
+          className="mt-4 w-full rounded-xl bg-orange-500 text-white font-bold py-3 active:scale-[0.98] min-h-11"
         >
           保存
         </button>
@@ -424,7 +549,7 @@ export default function SettingsPage() {
                 type="button"
                 onClick={handleGeocodeHome}
                 disabled={!homeAddress.trim() || homeSaving}
-                className="shrink-0 rounded-xl bg-stone-200 dark:bg-stone-700 px-4 py-2 text-sm font-bold disabled:opacity-50"
+                className="shrink-0 rounded-xl bg-stone-200 dark:bg-stone-700 px-4 py-2 text-sm font-bold disabled:opacity-50 min-h-11"
               >
                 検索
               </button>
@@ -475,7 +600,7 @@ export default function SettingsPage() {
               type="button"
               onClick={() => handlePreset(p)}
               className={[
-                "rounded-xl border-2 px-3 py-2 text-sm font-medium",
+                "rounded-xl border-2 px-3 py-2 text-sm font-medium min-h-11",
                 p.lat === home.lat && p.lng === home.lng
                   ? "border-orange-500 bg-orange-50 dark:bg-orange-950/30 text-orange-900 dark:text-orange-100"
                   : "border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200",
@@ -502,44 +627,46 @@ export default function SettingsPage() {
 
       <section className="mt-5 rounded-3xl bg-white dark:bg-stone-800 px-4 py-5 shadow-sm">
         <h2 className="font-bold text-stone-800 dark:text-stone-100">データ管理</h2>
+        <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+          バックアップはJSONファイルで保存されます。機種変更時は「保存」→新しい端末で「読込」
+        </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={handleExport}
-            className="rounded-xl border-2 border-stone-200 dark:border-stone-700 py-2 text-sm font-medium text-stone-700 dark:text-stone-200"
+            className="rounded-xl border-2 border-stone-200 dark:border-stone-700 py-2 text-sm font-medium text-stone-700 dark:text-stone-200 min-h-11"
           >
-            📤 エクスポート
+            📤 バックアップ保存
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="rounded-xl border-2 border-stone-200 dark:border-stone-700 py-2 text-sm font-medium text-stone-700 dark:text-stone-200 min-h-11"
+          >
+            📥 バックアップ読込
           </button>
           <button
             type="button"
             onClick={handleClearHistory}
-            className="rounded-xl border-2 border-red-200 dark:border-red-900 py-2 text-sm font-medium text-red-700 dark:text-red-300"
+            className="rounded-xl border-2 border-red-200 dark:border-red-900 py-2 text-sm font-medium text-red-700 dark:text-red-300 min-h-11"
           >
             🗑 行った！を削除
           </button>
           <button
             type="button"
             onClick={handleClearExcluded}
-            className="col-span-2 rounded-xl border-2 border-red-200 dark:border-red-900 py-2 text-sm font-medium text-red-700 dark:text-red-300"
+            className="rounded-xl border-2 border-red-200 dark:border-red-900 py-2 text-sm font-medium text-red-700 dark:text-red-300 min-h-11"
           >
-            🚫 除外リストをすべて戻す
+            🚫 除外を全て戻す
           </button>
         </div>
-        <textarea
-          value={importJson}
-          onChange={(e) => setImportJson(e.target.value)}
-          placeholder="エクスポートしたJSONを貼り付けてインポート"
-          rows={3}
-          className="mt-3 w-full rounded-xl border-2 border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          onChange={handleImportFile}
+          className="hidden"
         />
-        <button
-          type="button"
-          onClick={handleImport}
-          disabled={!importJson.trim()}
-          className="mt-2 w-full rounded-xl bg-stone-200 dark:bg-stone-700 text-stone-800 dark:text-stone-100 font-bold py-2 disabled:opacity-50"
-        >
-          インポート
-        </button>
       </section>
 
       <section className="mt-5 rounded-3xl bg-amber-50 dark:bg-stone-800 px-4 py-4 text-xs text-stone-600 dark:text-stone-300">
@@ -560,6 +687,39 @@ export default function SettingsPage() {
         </a>{" "}
         コントリビューターによる © OpenStreetMap（ODbL）
       </p>
+
+      {pendingInvite ? (
+        <div className="fixed inset-x-0 bottom-0 z-50 px-5 pb-4 safe-bottom">
+          <div className="mx-auto max-w-md rounded-3xl bg-white dark:bg-stone-800 border-2 border-orange-200 dark:border-stone-600 px-5 py-5 shadow-2xl">
+            <p className="font-bold text-stone-900 dark:text-stone-100">
+              👨‍👩‍👧 家族コード{" "}
+              <span className="font-mono text-orange-600 dark:text-orange-400">
+                {pendingInvite}
+              </span>{" "}
+              に参加しますか？
+            </p>
+            <p className="mt-1 text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+              参加すると、お気に入り・行った！・除外リストなどがこの家族と自動で揃います。
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleDeclineInvite}
+                className="rounded-xl border-2 border-stone-200 dark:border-stone-600 py-3 font-bold text-stone-600 dark:text-stone-300 min-h-11 active:scale-[0.98]"
+              >
+                あとで
+              </button>
+              <button
+                type="button"
+                onClick={handleAcceptInvite}
+                className="rounded-xl bg-orange-500 text-white font-bold py-3 min-h-11 active:scale-[0.98]"
+              >
+                参加する
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {message ? (
         <div className="fixed inset-x-0 bottom-6 mx-auto max-w-md px-5 z-50">

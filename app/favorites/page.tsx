@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDistanceFromHome } from "@/lib/distance";
 import {
   addFavorite,
@@ -19,7 +19,9 @@ export default function FavoritesPage() {
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [undoTarget, setUndoTarget] = useState<Place | null>(null);
   const [saving, setSaving] = useState(false);
+  const toastTimer = useRef<number | null>(null);
 
   useEffect(() => {
     function refresh() {
@@ -28,16 +30,34 @@ export default function FavoritesPage() {
     }
     refresh();
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    };
   }, []);
+
+  function showToast(msg: string, undo: Place | null = null, durationMs?: number) {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    setMessage(msg);
+    setUndoTarget(undo);
+    toastTimer.current = window.setTimeout(
+      () => {
+        setMessage(null);
+        setUndoTarget(null);
+      },
+      durationMs ?? (undo ? 5000 : 3000),
+    );
+  }
 
   async function handleAdd() {
     setSaving(true);
     try {
       const parsed = await resolveGoogleMapsInput(url, name.trim() || "登録した場所");
       if (!parsed) {
-        setMessage(
-          "URLから座標を読み取れませんでした。Google Mapsで場所を開いて「共有→リンクをコピー」したURLを貼ってください。",
+        showToast(
+          "URLから座標を読み取れませんでした。Google Mapsで場所を開いて「共有→リンクをコピー」したURLを貼ってください",
+          null,
+          5000,
         );
         return;
       }
@@ -60,24 +80,33 @@ export default function FavoritesPage() {
       setFavorites(addFavorite(place));
       setUrl("");
       setName("");
-      setMessage(`「${finalName}」を追加しました`);
-      setTimeout(() => setMessage(null), 3000);
+      showToast(`「${finalName}」を追加しました`);
     } finally {
       setSaving(false);
     }
   }
 
-  function handleRemove(id: string) {
-    setFavorites(removeFavorite(id));
+  function handleRemove(place: Place) {
+    setFavorites(removeFavorite(place.id));
+    showToast(`「${place.name}」を削除しました`, place);
+  }
+
+  function handleUndoRemove() {
+    if (!undoTarget) return;
+    setFavorites(addFavorite(undoTarget));
+    showToast(`「${undoTarget.name}」を元に戻しました`);
   }
 
   return (
     <div className="flex flex-col min-h-screen px-5 pt-6 pb-10 safe-top safe-bottom">
       <header className="mb-6">
-        <Link href="/" className="text-xs text-stone-500 dark:text-stone-400">
+        <Link
+          href="/"
+          className="inline-flex items-center min-h-11 text-xs text-stone-500 dark:text-stone-400"
+        >
           ← ホームへ
         </Link>
-        <h1 className="mt-2 text-2xl font-bold text-stone-900 dark:text-stone-100">
+        <h1 className="mt-1 text-2xl font-bold text-stone-900 dark:text-stone-100">
           お気に入り
         </h1>
         <p className="text-sm text-stone-600 dark:text-stone-300">
@@ -114,19 +143,20 @@ export default function FavoritesPage() {
           type="button"
           onClick={handleAdd}
           disabled={!url.trim() || saving}
-          className="mt-3 w-full rounded-xl bg-orange-500 disabled:bg-stone-300 dark:disabled:bg-stone-700 text-white font-bold py-3 active:scale-[0.98]"
+          className="mt-3 w-full rounded-xl bg-orange-500 disabled:bg-stone-300 dark:disabled:bg-stone-700 text-white font-bold py-3 active:scale-[0.98] min-h-11"
         >
           {saving ? "読み込み中…" : "＋ お気に入りに追加"}
         </button>
-        {message ? (
-          <p className="mt-2 text-xs text-orange-700 dark:text-orange-300">{message}</p>
-        ) : null}
       </section>
 
       <section className="mt-6 space-y-3">
         {favorites.length === 0 ? (
           <p className="text-center text-sm text-stone-500 dark:text-stone-400 py-8">
             まだお気に入りがありません
+            <br />
+            <span className="text-xs mt-2 inline-block">
+              上のフォームにGoogle Mapsのリンクを貼ると追加できます
+            </span>
           </p>
         ) : (
           favorites.map((p) => {
@@ -134,7 +164,7 @@ export default function FavoritesPage() {
             return (
             <div
               key={p.id}
-              className="rounded-2xl bg-white dark:bg-stone-800 px-4 py-3 flex items-center gap-3 shadow-sm"
+              className="rounded-2xl bg-white dark:bg-stone-800 px-4 py-3 flex items-center gap-2 shadow-sm"
             >
               <div className="flex-1 min-w-0">
                 <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
@@ -154,14 +184,14 @@ export default function FavoritesPage() {
                 href={googleMapsSearchUrl(p)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-sm px-3 py-1.5 rounded-lg bg-stone-100 dark:bg-stone-700 text-stone-700 dark:text-stone-200"
+                className="shrink-0 inline-flex items-center justify-center min-h-11 text-sm px-3 rounded-lg bg-stone-100 dark:bg-stone-700 text-stone-700 dark:text-stone-200"
               >
                 地図
               </a>
               <button
                 type="button"
-                onClick={() => handleRemove(p.id)}
-                className="text-sm px-3 py-1.5 rounded-lg bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300"
+                onClick={() => handleRemove(p)}
+                className="shrink-0 min-h-11 text-sm px-3 rounded-lg bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300"
               >
                 削除
               </button>
@@ -170,6 +200,23 @@ export default function FavoritesPage() {
           })
         )}
       </section>
+
+      {message ? (
+        <div className="fixed inset-x-0 bottom-6 mx-auto max-w-md px-5 z-50">
+          <div className="rounded-2xl bg-green-600 text-white px-4 py-2 shadow-xl flex items-center gap-3">
+            <span className="flex-1 text-sm font-bold py-1.5">{message}</span>
+            {undoTarget ? (
+              <button
+                type="button"
+                onClick={handleUndoRemove}
+                className="shrink-0 min-h-11 px-3 rounded-lg bg-white/20 text-sm font-bold underline"
+              >
+                元に戻す
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

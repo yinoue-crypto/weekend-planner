@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isKvConfigured, kvGet, kvSet } from "@/lib/upstash";
-import { parseSyncPayload } from "@/lib/syncPayload";
+import { mergeSyncPayload, parseSyncPayload } from "@/lib/syncPayload";
 
 function normalizeCode(raw: string | null): string | null {
   if (!raw) return null;
@@ -39,6 +39,7 @@ export async function GET(request: Request) {
   }
 
   try {
+    // v1 で保存されたデータも parseSyncPayload が安全に v2 へ昇格して返す
     const payload = parseSyncPayload(JSON.parse(raw));
     if (!payload) {
       return NextResponse.json({ error: "保存データが壊れています" }, { status: 500 });
@@ -69,12 +70,31 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "家族コードが不正です" }, { status: 400 });
   }
 
+  // v1 / v2 どちらの送信も受け付け、v2 に昇格して保存する
   const payload = parseSyncPayload(body.payload);
   if (!payload) {
     return NextResponse.json({ error: "同期データの形式が不正です" }, { status: 400 });
   }
 
-  const json = JSON.stringify(payload);
+  let toStore = payload;
+  const rawVersion = (body.payload as { version?: unknown }).version;
+  if (rawVersion === 1) {
+    // 旧クライアント(v1)は tombstone・時刻メタを持たない。そのまま上書きすると
+    // v2 クライアントが蓄積した削除情報が消えるため、保存済みデータとマージして保存する。
+    try {
+      const storedRaw = await kvGet(storageKey(code));
+      if (storedRaw) {
+        const stored = parseSyncPayload(JSON.parse(storedRaw));
+        if (stored) {
+          toStore = mergeSyncPayload(payload, stored);
+        }
+      }
+    } catch {
+      // 保存済みデータが読めない/壊れている場合は受信データで上書き
+    }
+  }
+
+  const json = JSON.stringify(toStore);
   if (json.length > 512_000) {
     return NextResponse.json({ error: "データが大きすぎます" }, { status: 413 });
   }
@@ -84,5 +104,5 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "保存に失敗しました" }, { status: 502 });
   }
 
-  return NextResponse.json({ ok: true, updatedAt: payload.updatedAt });
+  return NextResponse.json({ ok: true, updatedAt: toStore.updatedAt });
 }

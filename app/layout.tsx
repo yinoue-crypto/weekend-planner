@@ -2,18 +2,21 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_JP, Shippori_Mincho } from "next/font/google";
 import "./globals.css";
 import FamilySyncProvider from "@/components/FamilySyncProvider";
+import OfflineBanner from "@/components/OfflineBanner";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 
+// Weight set kept minimal for render-blocking CSS (P0-19):
+// font-bold (700) / font-medium (500) fall back to synthetic rendering.
 const sans = IBM_Plex_Sans_JP({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "600"],
   variable: "--font-sans",
   display: "swap",
 });
 
 const display = Shippori_Mincho({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  weight: ["600"],
   variable: "--font-display",
   display: "swap",
 });
@@ -40,11 +43,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1b6b62",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#1b6b62" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e1513" },
+  ],
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
 };
 
@@ -57,6 +61,7 @@ export default function RootLayout({
     <html lang="ja" className={`h-full ${sans.variable} ${display.variable}`}>
       <body className={`${sans.className} min-h-full antialiased`}>
         <div className="app-shell mx-auto max-w-md min-h-screen flex flex-col">
+          <OfflineBanner />
           <FamilySyncProvider>{children}</FamilySyncProvider>
         </div>
         <ServiceWorkerRegister />

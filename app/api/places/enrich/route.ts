@@ -22,13 +22,29 @@ function clientIp(request: Request): string {
   return request.headers.get("x-real-ip")?.trim().slice(0, 64) || "unknown";
 }
 
-async function checkIpCooldown(ip: string): Promise<boolean> {
-  if (!isKvConfigured() || ip === "unknown") return true;
-  const key = `places-enrich:ip:${ip}`;
-  const hit = await kvGet(key);
-  if (hit) return false;
-  await kvSetEx(key, "1", IP_COOLDOWN_SECONDS);
-  return true;
+function ipCooldownKey(ip: string): string {
+  return `places-enrich:ip:${ip}`;
+}
+
+/** クールダウン中かの確認のみ（消費しない） */
+async function isIpCoolingDown(ip: string): Promise<boolean> {
+  if (!isKvConfigured() || ip === "unknown") return false;
+  try {
+    const hit = await kvGet(ipCooldownKey(ip));
+    return Boolean(hit);
+  } catch {
+    return false;
+  }
+}
+
+/** クールダウンの消費（実際に Google API を呼ぶ直前にのみ行う） */
+async function consumeIpCooldown(ip: string): Promise<void> {
+  if (!isKvConfigured() || ip === "unknown") return;
+  try {
+    await kvSetEx(ipCooldownKey(ip), "1", IP_COOLDOWN_SECONDS);
+  } catch {
+    // クールダウン記録失敗は補強自体を止めない
+  }
 }
 
 export async function GET() {
@@ -49,21 +65,7 @@ export async function POST(request: Request) {
     });
   }
 
-  const ip = clientIp(request);
-  const allowed = await checkIpCooldown(ip);
-  if (!allowed) {
-    return NextResponse.json(
-      {
-        enrichments: [],
-        usedPlaces: true,
-        billedCalls: 0,
-        warning: "少し時間をおいてから再度お試しください（連打防止）",
-        limits: enrichLimits(),
-      },
-      { status: 429 },
-    );
-  }
-
+  // 先にボディを検証する（不正ボディでクールダウンを消費しない）
   let body: unknown;
   try {
     body = await request.json();
@@ -77,7 +79,8 @@ export async function POST(request: Request) {
 
   const limits = enrichLimits();
   const places: Array<{ id: string; name: string; lat: number; lng: number }> = [];
-  for (const row of body.places.slice(0, limits.maxPerRequest)) {
+  // 受付上限は対象件数(6)。新規課金の上限(3)は enrichPlaces 内で別管理
+  for (const row of body.places.slice(0, limits.maxTargetsPerRequest)) {
     if (!isRecord(row)) continue;
     if (typeof row.id !== "string" || typeof row.name !== "string") continue;
     if (typeof row.lat !== "number" || typeof row.lng !== "number") continue;
@@ -93,6 +96,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "有効な places がありません" }, { status: 400 });
   }
 
-  const result = await enrichPlaces(places);
+  // クールダウン中なら拒否（このチェックでは消費しない。
+  // 消費は enrichPlaces 内で予算チェック通過後、最初の Google 呼び出し直前に行う）
+  const ip = clientIp(request);
+  if (await isIpCoolingDown(ip)) {
+    return NextResponse.json(
+      {
+        enrichments: [],
+        usedPlaces: true,
+        billedCalls: 0,
+        warning: "少し時間をおいてから再度お試しください（連打防止）",
+        limits,
+      },
+      { status: 429 },
+    );
+  }
+
+  const result = await enrichPlaces(places, {
+    beforeFirstBilledCall: () => consumeIpCooldown(ip),
+  });
   return NextResponse.json({ ...result, limits });
 }

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { fetchLiveOsmNearby } from "@/lib/liveOsm";
 import { geoCacheKey, radiusKmFromTravel } from "@/lib/placeRadius";
-import { getCuratedSeedPlaces } from "@/lib/places";
+import { getCuratedSeedPlaces, mergePlacesById } from "@/lib/places";
+import { getBundledOsmPlaces } from "@/lib/placesServer";
 import { filterNearSeed } from "@/lib/osmMapping";
 import { distanceKm } from "@/lib/distance";
 import { isKvConfigured, kvGet, kvSetEx } from "@/lib/upstash";
@@ -37,7 +38,12 @@ export async function GET(request: Request) {
     Number.isFinite(maxMinutes) ? maxMinutes : 60,
     transport,
   );
-  const cacheKey = geoCacheKey(lat, lng, radiusKm, includeFood);
+  // バンドルOSMシード（旧クライアント同梱ぶん）は常に近傍を返す
+  // （クライアントバンドルから排除したため、ここで配る）
+  const bundledNearby = getBundledOsmPlaces().filter(
+    (p) => distanceKm({ lat, lng }, p) <= radiusKm * 1.05,
+  );
+  const cacheKey = `v2:${geoCacheKey(lat, lng, radiusKm, includeFood)}`;
 
   if (isKvConfigured()) {
     const cached = await kvGet(cacheKey);
@@ -74,7 +80,8 @@ export async function GET(request: Request) {
     const filteredOsm = filterNearSeed(live.places, curatedNearby);
 
     const payload = {
-      places: filteredOsm,
+      // バンドルシード近傍 + ライブ取得（id重複はバンドル優先）
+      places: mergePlacesById([...bundledNearby, ...filteredOsm]),
       radiusKm: live.radiusKm,
       rawCount: live.rawCount,
       curatedNearbyCount: curatedNearby.length,
@@ -90,16 +97,17 @@ export async function GET(request: Request) {
       source: "live-osm",
     });
   } catch (e) {
+    // ライブ取得に失敗してもバンドルシード近傍ぶんは返す（プランは組める）
     return NextResponse.json(
       {
         error:
           e instanceof Error ? e.message : "周辺スポットの取得に失敗しました",
-        places: [],
+        places: bundledNearby,
         radiusKm,
         rawCount: 0,
         fallback: true,
       },
-      { status: 502 },
+      { status: 200 },
     );
   }
 }

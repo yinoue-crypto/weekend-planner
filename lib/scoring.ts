@@ -5,6 +5,7 @@ import { getUniqueVisits } from "./visits";
 import { FOOD_CATEGORY_LABELS } from "./types";
 import type {
   AgeGroup,
+  CandidatePools,
   FamilyProfile,
   HomeBase,
   Place,
@@ -17,8 +18,12 @@ import { MAX_SUGGESTION_RESULTS, TRAVEL_TIME_LIMITS } from "./types";
 
 const AGE_ORDER: AgeGroup[] = ["baby", "toddler", "elementary", "teen", "adult"];
 
-type RelaxedCriterion = "travelTime" | "budget" | "duration" | "transport";
+type RelaxedCriterion = "travelTime" | "budget" | "duration" | "transport" | "weather";
 
+/**
+ * 段階的な条件緩和。前の段で枠が埋まらないときだけ次の段に進む。
+ * 最後の2段は天候・屋内希望も緩和し、雨の日に候補ゼロで空振りしないようにする。
+ */
 const RELAX_TIERS: ReadonlySet<RelaxedCriterion>[] = [
   new Set(),
   new Set(["travelTime"]),
@@ -29,6 +34,8 @@ const RELAX_TIERS: ReadonlySet<RelaxedCriterion>[] = [
   new Set(["budget", "duration"]),
   new Set(["travelTime", "budget", "duration"]),
   new Set(["travelTime", "budget", "duration", "transport"]),
+  new Set(["weather", "travelTime", "budget"]),
+  new Set(["weather", "travelTime", "budget", "duration", "transport"]),
 ];
 
 function ageIndex(age: AgeGroup): number {
@@ -53,15 +60,35 @@ const BUDGET_RANK: Record<Place["budget"], number> = {
   high: 3,
 };
 
+export type PoolKind = "activities" | "food" | "onsen";
+
+/**
+ * スポットの所属プールを決める。
+ * - 飲食店 → food（グルメ気分ならジャンル一致のみ。非グルメでもランチ枠用に全飲食店を保持）
+ * - 温泉 → onsen
+ * - それ以外 → activities
+ */
+export function poolOf(place: Place, choices: SessionChoices): PoolKind | null {
+  if (isFoodVenue(place)) {
+    if (sessionWantsFood(choices)) {
+      return placeMatchesFoodCategories(place, choices.foodCategories) ? "food" : null;
+    }
+    return "food";
+  }
+  if (isOnsenPlace(place)) return "onsen";
+  return "activities";
+}
+
 function passesHardFilter(
   place: Place,
+  kind: PoolKind,
   choices: SessionChoices,
   weather: WeatherSnapshot | null,
   home: HomeBase,
-  relax: ReadonlySet<RelaxedCriterion> = new Set(),
+  relax: ReadonlySet<RelaxedCriterion>,
 ): boolean {
   if (!relax.has("duration")) {
-    if (!place.duration.includes(choices.duration)) return false;
+    if (kind === "activities" && !place.duration.includes(choices.duration)) return false;
   } else if (place.duration.length === 0) {
     return false;
   }
@@ -83,6 +110,7 @@ function passesHardFilter(
   if (!relax.has("travelTime")) {
     if (travelMinutes < minMinutes || travelMinutes > maxMinutes) return false;
   } else {
+    // 緩和するのは上限のみ。「30分以上先へ行きたい」という下限指定は常に守る
     if (travelMinutes < minMinutes || travelMinutes > TRAVEL_TIME_LIMITS.max) {
       return false;
     }
@@ -91,31 +119,23 @@ function passesHardFilter(
   const youngest = youngestAge(choices.family);
   if (place.ageMin && ageIndex(youngest) < ageIndex(place.ageMin)) return false;
 
-  if (
-    weather &&
-    (weather.condition === "rain" || weather.condition === "snow") &&
-    !place.tags.includes("indoor") &&
-    !place.tags.includes("rainy-day")
-  ) {
-    return false;
-  }
-
-  if (choices.preferIndoor && !place.tags.includes("indoor") && !place.tags.includes("rainy-day")) {
-    return false;
-  }
-
-  if (sessionWantsFood(choices)) {
-    if (!placeMatchesFoodCategories(place, choices.foodCategories)) {
+  // 飲食店は屋内前提として天候・屋内希望のハードフィルタを掛けない
+  if (kind !== "food" && !relax.has("weather")) {
+    if (
+      weather &&
+      (weather.condition === "rain" || weather.condition === "snow") &&
+      !place.tags.includes("indoor") &&
+      !place.tags.includes("rainy-day")
+    ) {
       return false;
     }
-  } else if (isFoodVenue(place)) {
-    return false;
-  }
-
-  if (sessionWantsOnsen(choices)) {
-    if (!isOnsenPlace(place)) return false;
-  } else if (isOnsenPlace(place)) {
-    return false;
+    if (
+      choices.preferIndoor &&
+      !place.tags.includes("indoor") &&
+      !place.tags.includes("rainy-day")
+    ) {
+      return false;
+    }
   }
 
   return true;
@@ -200,7 +220,17 @@ function scorePlace(
 
   if (place.source === "osm") {
     score -= 2;
-    reasons.push("コミュニティ登録");
+  }
+
+  if (typeof place.rating === "number") {
+    if (place.rating >= 4.3) {
+      score += 2;
+      reasons.push(`評価★${place.rating.toFixed(1)}`);
+    } else if (place.rating >= 4.0) {
+      score += 1;
+    } else if (place.rating < 3.3) {
+      score -= 2;
+    }
   }
 
   return { place, score, reasons };
@@ -208,7 +238,9 @@ function scorePlace(
 
 function applyRelaxAdjustments(
   scored: ScoredPlace,
+  kind: PoolKind,
   choices: SessionChoices,
+  weather: WeatherSnapshot | null,
   home: HomeBase,
   relax: ReadonlySet<RelaxedCriterion>,
 ): void {
@@ -235,6 +267,7 @@ function applyRelaxAdjustments(
 
   if (
     relax.has("duration") &&
+    kind === "activities" &&
     !scored.place.duration.includes(choices.duration)
   ) {
     scored.score -= 5;
@@ -253,23 +286,37 @@ function applyRelaxAdjustments(
         : "車";
     scored.reasons.push(`${alt}向け`);
   }
+
+  if (relax.has("weather") && kind !== "food") {
+    const indoorish =
+      scored.place.tags.includes("indoor") || scored.place.tags.includes("rainy-day");
+    if (!indoorish) {
+      const rainy =
+        weather && (weather.condition === "rain" || weather.condition === "snow");
+      scored.score -= 6;
+      scored.reasons.push(rainy ? "雨天時は注意（屋外）" : "屋外中心");
+    }
+  }
 }
 
-function isExcludedFromSuggestions(
-  placeId: string,
-  visitedIds: Set<string>,
-  excludedIds: Set<string>,
-): boolean {
-  return visitedIds.has(placeId) || excludedIds.has(placeId);
-}
-
-export type RankOptions = {
-  /** 省略時は MAX_SUGGESTION_RESULTS まで返す */
-  limit?: number;
-  jitter?: boolean;
+const POOL_LIMITS: Record<PoolKind, number> = {
+  activities: MAX_SUGGESTION_RESULTS,
+  food: 20,
+  onsen: 10,
 };
 
-export function rankPlaces(
+export type RankOptions = {
+  jitter?: boolean;
+  /** 「別のプラン」用: このIDのスコアを下げて構成が変わりやすくする */
+  avoidIds?: Set<string>;
+};
+
+/**
+ * 候補全体を activities / food / onsen の3プールに分けてランキングする。
+ * 各プール内で条件緩和を段階適用し、同一段では全通過候補をスコア順で採用する
+ * （シード配列順に依存しない）。ジッターは要素ごとに1回だけ抽選する。
+ */
+export function rankCandidatePools(
   places: Place[],
   choices: SessionChoices,
   weather: WeatherSnapshot | null,
@@ -278,39 +325,67 @@ export function rankPlaces(
   favoriteIds: Set<string>,
   excludedIds: Set<string> = new Set(),
   options: RankOptions = {},
-): ScoredPlace[] {
-  const { limit = MAX_SUGGESTION_RESULTS, jitter = true } = options;
+): CandidatePools {
+  const { jitter = true, avoidIds } = options;
   const visitedIds = new Set(getUniqueVisits(visits).map((v) => v.placeId));
-  const seen = new Set<string>();
-  const tiered: { tier: number; scored: ScoredPlace }[] = [];
 
-  for (let tier = 0; tier < RELAX_TIERS.length; tier += 1) {
-    if (tiered.length >= limit) break;
-
-    const relax = RELAX_TIERS[tier];
-    for (const place of places) {
-      if (seen.has(place.id)) continue;
-      if (
-        !passesHardFilter(place, choices, weather, home, relax) ||
-        isExcludedFromSuggestions(place.id, visitedIds, excludedIds)
-      ) {
-        continue;
-      }
-
-      const scored = scorePlace(place, choices, weather, home, favoriteIds);
-      applyRelaxAdjustments(scored, choices, home, relax);
-      tiered.push({ tier, scored });
-      seen.add(place.id);
-      if (tiered.length >= limit) break;
-    }
+  const byPool: Record<PoolKind, Place[]> = { activities: [], food: [], onsen: [] };
+  for (const place of places) {
+    if (visitedIds.has(place.id) || excludedIds.has(place.id)) continue;
+    const kind = poolOf(place, choices);
+    if (!kind) continue;
+    byPool[kind].push(place);
   }
 
-  tiered.sort((a, b) => {
-    if (a.tier !== b.tier) return a.tier - b.tier;
-    const aScore = a.scored.score + (jitter ? Math.random() * 0.5 : 0);
-    const bScore = b.scored.score + (jitter ? Math.random() * 0.5 : 0);
-    return bScore - aScore;
-  });
+  const pools = {} as CandidatePools;
+  for (const kind of ["activities", "food", "onsen"] as PoolKind[]) {
+    const limit = POOL_LIMITS[kind];
+    const seen = new Set<string>();
+    const picked: { tier: number; scored: ScoredPlace; jitter: number }[] = [];
 
-  return tiered.map((entry) => entry.scored);
+    for (let tier = 0; tier < RELAX_TIERS.length; tier += 1) {
+      if (picked.length >= limit) break;
+      const relax = RELAX_TIERS[tier]!;
+
+      const tierCandidates: { scored: ScoredPlace; jitter: number }[] = [];
+      for (const place of byPool[kind]) {
+        if (seen.has(place.id)) continue;
+        if (!passesHardFilter(place, kind, choices, weather, home, relax)) continue;
+        const scored = scorePlace(place, choices, weather, home, favoriteIds);
+        applyRelaxAdjustments(scored, kind, choices, weather, home, relax);
+        if (avoidIds?.has(place.id)) {
+          scored.score -= 8;
+        }
+        tierCandidates.push({
+          scored,
+          jitter: jitter ? Math.random() * 2.5 : 0,
+        });
+      }
+
+      tierCandidates.sort(
+        (a, b) => b.scored.score + b.jitter - (a.scored.score + a.jitter),
+      );
+      for (const c of tierCandidates) {
+        if (picked.length >= limit) break;
+        picked.push({ tier, scored: c.scored, jitter: c.jitter });
+        seen.add(c.scored.place.id);
+      }
+    }
+
+    pools[kind] = picked.map((p) => p.scored);
+  }
+
+  return pools;
+}
+
+/** プールを表示用にひとまとめ（差し替え候補一覧など） */
+export function flattenPools(pools: CandidatePools): ScoredPlace[] {
+  const seen = new Set<string>();
+  const out: ScoredPlace[] = [];
+  for (const s of [...pools.activities, ...pools.food, ...pools.onsen]) {
+    if (seen.has(s.place.id)) continue;
+    seen.add(s.place.id);
+    out.push(s);
+  }
+  return out;
 }

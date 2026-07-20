@@ -1,46 +1,61 @@
-"use client";
-
+import type { Metadata } from "next";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
 import DayPlanView from "@/components/DayPlanView";
+import { parseSharedDayPlan } from "@/lib/sharedPlan";
+import { isKvConfigured, kvGet } from "@/lib/upstash";
 import type { SharedDayPlan } from "@/lib/types";
+import { formatTargetDateLabel, resolveTargetDate } from "@/lib/types";
 
-export default function SharedPlanPage() {
-  const params = useParams<{ id: string }>();
-  const id = typeof params.id === "string" ? params.id : "";
-  const [plan, setPlan] = useState<SharedDayPlan | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+export const dynamic = "force-dynamic";
 
-  useEffect(() => {
-    if (!id) {
-      setError("プランIDがありません");
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/plans?id=${encodeURIComponent(id)}`);
-        if (!res.ok) {
-          const body = (await res.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(body?.error || "プランを取得できませんでした");
-        }
-        const data = (await res.json()) as SharedDayPlan;
-        if (!cancelled) setPlan(data);
-      } catch (e) {
-        if (!cancelled) {
-          setError(e instanceof Error ? e.message : "読み込みに失敗しました");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+type Params = { params: Promise<{ id: string }> };
+
+function normalizeId(raw: string): string | null {
+  const id = raw.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6,12}$/.test(id)) return null;
+  return id;
+}
+
+async function loadPlan(rawId: string): Promise<SharedDayPlan | null> {
+  const id = normalizeId(rawId);
+  if (!id || !isKvConfigured()) return null;
+  try {
+    const raw = await kvGet(`shared-plan:${id}`);
+    if (!raw) return null;
+    return parseSharedDayPlan(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { id } = await params;
+  const plan = await loadPlan(id);
+  if (!plan) {
+    return { title: "共有プラン｜週末ナビ" };
+  }
+  const stops = plan.stops.map((s) => s.place.name).slice(0, 3).join(" → ");
+  const dateLabel = plan.choices.targetDate
+    ? `${formatTargetDateLabel(resolveTargetDate(plan.choices))} · `
+    : "";
+  const description = `${dateLabel}${stops}${plan.stops.length > 3 ? " ほか" : ""}（${
+    plan.duration === "full" ? "終日" : "半日"
+  }コース）`;
+  return {
+    title: `${plan.title}｜週末ナビ`,
+    description,
+    openGraph: {
+      title: plan.title,
+      description,
+      siteName: "週末ナビ",
+      type: "article",
+    },
+  };
+}
+
+export default async function SharedPlanPage({ params }: Params) {
+  const { id } = await params;
+  const plan = await loadPlan(id);
 
   return (
     <div className="flex flex-col min-h-screen pb-16 px-6 pt-4 safe-top">
@@ -55,18 +70,25 @@ export default function SharedPlanPage() {
       </header>
 
       <main className="mt-6">
-        {loading ? (
-          <div className="text-center text-muted py-10 text-sm">読み込み中…</div>
-        ) : null}
-        {error ? (
+        {plan ? (
+          <>
+            <DayPlanView plan={plan} readOnly />
+            <div className="mt-6 text-center">
+              <Link href="/decide" className="btn-ghost inline-flex">
+                自分でもプランを作ってみる
+              </Link>
+            </div>
+          </>
+        ) : (
           <div className="surface-panel px-5 py-8 text-center">
-            <p className="text-[var(--ink)]">{error}</p>
+            <p className="text-[var(--ink)]">
+              プランが見つかりませんでした（期限切れの可能性があります）。
+            </p>
             <Link href="/decide" className="btn-text inline-flex min-h-11 items-center mt-4">
               自分のプランを作る
             </Link>
           </div>
-        ) : null}
-        {plan ? <DayPlanView plan={plan} readOnly /> : null}
+        )}
       </main>
     </div>
   );

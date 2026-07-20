@@ -1,7 +1,13 @@
 "use client";
 
-import type { Place, ScoredPlace } from "@/lib/types";
+import type { HomeBase, Place, ScoredPlace, Transport } from "@/lib/types";
 import { FOOD_CATEGORY_LABELS } from "@/lib/types";
+import {
+  distanceKm,
+  estimateTravelMinutes,
+  formatDistanceKm,
+  formatTravelMinutes,
+} from "@/lib/distance";
 import {
   googleMapsDirectionsUrl,
   googleMapsSearchUrl,
@@ -11,9 +17,12 @@ type Props = {
   scored: ScoredPlace;
   rank: number;
   favorited: boolean;
+  home?: HomeBase | null;
+  transport?: Transport;
   onToggleFavorite: (place: Place) => void;
   onExclude: (place: Place) => void;
   onPick: (place: Place) => void;
+  onAddToPlan?: (place: Place) => void;
 };
 
 const TAG_LABELS: Record<string, string> = {
@@ -41,17 +50,40 @@ const TAG_LABELS: Record<string, string> = {
   "hands-on": "体験",
 };
 
+function travelMode(transport?: Transport): "driving" | "transit" | "walking" {
+  if (transport === "train") return "transit";
+  if (transport === "walk") return "walking";
+  return "driving";
+}
+
+const TRANSPORT_JA: Record<string, string> = {
+  car: "車",
+  train: "電車",
+  walk: "徒歩",
+};
+
 export default function PlaceCard({
   scored,
   rank,
   favorited,
+  home,
+  transport,
   onToggleFavorite,
   onExclude,
   onPick,
+  onAddToPlan,
 }: Props) {
   const { place, reasons } = scored;
   const mapsUrl = googleMapsSearchUrl(place);
-  const directionsUrl = googleMapsDirectionsUrl(place);
+  const directionsUrl = googleMapsDirectionsUrl(
+    place,
+    travelMode(transport),
+    home ? { lat: home.lat, lng: home.lng } : undefined,
+  );
+
+  const km = home ? distanceKm(home, place) : null;
+  const travelMin =
+    km != null && transport ? estimateTravelMinutes(km, transport) : null;
 
   return (
     <article className="surface-panel overflow-hidden">
@@ -69,14 +101,23 @@ export default function PlaceCard({
             </h3>
             <p className="mt-1 text-xs text-muted">
               {place.area}
-              {place.source === "osm" ? " · ライブ/OSM" : ""}
-              {place.source === "seed" ? " · 厳選" : ""}
               {typeof place.rating === "number"
                 ? ` · ★${place.rating.toFixed(1)}`
+                : ""}
+              {typeof place.userRatingCount === "number" && place.userRatingCount > 0
+                ? `(${place.userRatingCount})`
                 : ""}
               {place.openNow === true ? " · 営業中" : ""}
               {place.openNow === false ? " · 時間外の可能性" : ""}
             </p>
+            {km != null ? (
+              <p className="mt-0.5 text-xs text-muted tabular-nums">
+                {home?.label || "拠点"}から{formatDistanceKm(km)}
+                {travelMin != null && transport
+                  ? ` · ${TRANSPORT_JA[transport] ?? ""}で${formatTravelMinutes(travelMin)}`
+                  : ""}
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -123,13 +164,22 @@ export default function PlaceCard({
           </p>
         ) : null}
 
-        <button
-          type="button"
-          onClick={() => onExclude(place)}
-          className="mt-4 text-xs text-muted underline-offset-2 hover:underline min-h-11"
-        >
-          提案から外す
-        </button>
+        <div className="mt-3 flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => onExclude(place)}
+            className="text-xs text-muted underline-offset-2 hover:underline min-h-11"
+          >
+            提案から外す
+          </button>
+          <button
+            type="button"
+            onClick={() => onPick(place)}
+            className="text-xs text-muted underline-offset-2 hover:underline min-h-11"
+          >
+            行ったことある
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-3 border-t border-[var(--line)]">
@@ -149,13 +199,23 @@ export default function PlaceCard({
         >
           ナビ
         </a>
-        <button
-          type="button"
-          onClick={() => onPick(place)}
-          className="min-h-12 flex items-center justify-center text-sm font-semibold text-[var(--accent)] active:bg-[var(--accent-soft)]"
-        >
-          行った
-        </button>
+        {onAddToPlan ? (
+          <button
+            type="button"
+            onClick={() => onAddToPlan(place)}
+            className="min-h-12 flex items-center justify-center text-sm font-semibold text-[var(--accent)] active:bg-[var(--accent-soft)]"
+          >
+            プランに入れる
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onPick(place)}
+            className="min-h-12 flex items-center justify-center text-sm font-semibold text-[var(--accent)] active:bg-[var(--accent-soft)]"
+          >
+            行った
+          </button>
+        )}
       </div>
     </article>
   );

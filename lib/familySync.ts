@@ -1,16 +1,12 @@
 import {
+  applySyncPayload,
   buildSyncPayload,
   mergeSyncPayload,
   parseSyncPayload,
-  applySyncPayload,
+  syncPayloadFingerprint,
+  type FamilySyncPayloadV2,
 } from "./syncPayload";
-import type { FamilySyncPayload } from "./types";
-import {
-  loadSyncCode,
-  loadSyncMeta,
-  notifyDataChanged,
-  saveSyncMeta,
-} from "./storage";
+import { loadSyncCode, loadSyncMeta, saveSyncMeta } from "./storage";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
@@ -18,6 +14,10 @@ const PUSH_DEBOUNCE_MS = 1500;
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 let pushInFlight = false;
+/** push 実行中に来た変更通知。完了後に必ず再 push する */
+let pushQueued = false;
+/** 最後にサーバへ送った（またはサーバと一致を確認した）内容。同一なら push をスキップ */
+let lastPushed: { code: string; fingerprint: string } | null = null;
 
 export function generateFamilyCode(): string {
   let code = "";
@@ -39,7 +39,7 @@ export function isValidFamilyCode(code: string): boolean {
   return /^[A-Z0-9]{6,12}$/.test(code.trim().toUpperCase());
 }
 
-export async function fetchRemotePayload(code: string): Promise<FamilySyncPayload | null> {
+export async function fetchRemotePayload(code: string): Promise<FamilySyncPayloadV2 | null> {
   const res = await fetch(`/api/family-sync?code=${encodeURIComponent(code)}`, {
     cache: "no-store",
   });
@@ -52,7 +52,7 @@ export async function fetchRemotePayload(code: string): Promise<FamilySyncPayloa
   return parseSyncPayload(data);
 }
 
-export async function pushPayload(code: string, payload: FamilySyncPayload): Promise<void> {
+export async function pushPayload(code: string, payload: FamilySyncPayloadV2): Promise<void> {
   const res = await fetch("/api/family-sync", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -71,12 +71,18 @@ export async function pullAndMerge(): Promise<"ok" | "no-code" | "error"> {
   try {
     const local = buildSyncPayload();
     const remote = await fetchRemotePayload(code);
-    let merged = local;
-    if (remote) {
-      merged = mergeSyncPayload(local, remote);
+    const merged = remote ? mergeSyncPayload(local, remote) : local;
+
+    const mergedFp = syncPayloadFingerprint(merged);
+    // マージ結果がローカルと同一なら apply（＝書込・notifyDataChanged）をスキップ
+    if (mergedFp !== syncPayloadFingerprint(local)) {
+      applySyncPayload(merged);
     }
-    applySyncPayload(merged);
-    await pushPayload(code, merged);
+    // マージ結果がリモートと同一なら push をスキップ
+    if (!remote || mergedFp !== syncPayloadFingerprint(remote)) {
+      await pushPayload(code, merged);
+    }
+    lastPushed = { code, fingerprint: mergedFp };
     saveSyncMeta({ lastSyncedAt: new Date().toISOString(), lastError: null });
     return "ok";
   } catch (e) {
@@ -90,12 +96,28 @@ export async function pushLocalNow(): Promise<"ok" | "no-code" | "error"> {
   const code = loadSyncCode();
   if (!code) return "no-code";
 
-  if (pushInFlight) return "ok";
+  if (pushInFlight) {
+    // 実行中に来た変更は取りこぼさず、完了後に再 push する
+    pushQueued = true;
+    return "ok";
+  }
   pushInFlight = true;
   try {
-    const payload = buildSyncPayload();
-    await pushPayload(code, payload);
-    saveSyncMeta({ lastSyncedAt: new Date().toISOString(), lastError: null });
+    let pushed = false;
+    do {
+      pushQueued = false;
+      const payload = buildSyncPayload();
+      const fingerprint = syncPayloadFingerprint(payload);
+      if (lastPushed && lastPushed.code === code && lastPushed.fingerprint === fingerprint) {
+        continue; // 前回 push から変更なし: 書込スキップ（queued 分の再確認のためループ判定へ）
+      }
+      await pushPayload(code, payload);
+      lastPushed = { code, fingerprint };
+      pushed = true;
+    } while (pushQueued);
+    if (pushed) {
+      saveSyncMeta({ lastSyncedAt: new Date().toISOString(), lastError: null });
+    }
     return "ok";
   } catch (e) {
     const message = e instanceof Error ? e.message : "同期に失敗しました";

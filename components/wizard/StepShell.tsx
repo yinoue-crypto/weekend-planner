@@ -12,6 +12,8 @@ type Props = {
   onBack?: () => void;
   onNext: () => void;
   nextDisabled?: boolean;
+  /** 無効時にCTA上へ表示する理由（例: 食べたいジャンルを選んでください） */
+  nextDisabledReason?: string;
   nextLabel?: string;
 };
 
@@ -24,6 +26,7 @@ export default function StepShell({
   onBack,
   onNext,
   nextDisabled,
+  nextDisabledReason,
   nextLabel = "次へ",
 }: Props) {
   const progress = (step / total) * 100;
@@ -70,6 +73,11 @@ export default function StepShell({
       </div>
 
       <div className="fixed inset-x-0 bottom-0 mx-auto max-w-md bg-gradient-to-t from-[var(--linen)] via-[var(--linen)]/95 to-transparent px-6 pt-8 pb-6 safe-bottom">
+        {nextDisabled && nextDisabledReason ? (
+          <p className="mb-2 text-center text-xs text-[var(--warm)]">
+            {nextDisabledReason}
+          </p>
+        ) : null}
         <button
           type="button"
           onClick={onNext}

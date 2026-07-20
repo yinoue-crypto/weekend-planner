@@ -43,13 +43,13 @@ export default function FamilyStep({ family, onChange }: Props) {
       {AGE_OPTIONS.map((age) => (
         <div
           key={age}
-          className="flex items-center gap-3 rounded-2xl border-2 border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-4 py-3"
+          className="flex items-center gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3"
         >
           <span className="text-3xl" aria-hidden>
             {AGE_ICONS[age]}
           </span>
           <div className="flex-1">
-            <div className="font-semibold text-stone-800 dark:text-stone-100">
+            <div className="font-semibold text-[var(--ink)]">
               {AGE_LABELS[age]}
             </div>
           </div>
@@ -58,18 +58,18 @@ export default function FamilyStep({ family, onChange }: Props) {
               type="button"
               onClick={() => setCount(age, -1)}
               disabled={counts[age] === 0}
-              className="w-10 h-10 rounded-full bg-stone-100 dark:bg-stone-700 disabled:opacity-30 text-xl font-bold active:scale-95"
+              className="inline-flex items-center justify-center min-h-11 min-w-11 h-11 w-11 rounded-full bg-[var(--surface-muted)] text-[var(--ink)] disabled:opacity-30 text-xl font-bold active:scale-95"
               aria-label={`${AGE_LABELS[age]}を1人減らす`}
             >
               −
             </button>
-            <span className="w-6 text-center text-xl font-bold text-stone-900 dark:text-stone-100">
+            <span className="w-6 text-center text-xl font-bold text-[var(--ink)]">
               {counts[age]}
             </span>
             <button
               type="button"
               onClick={() => setCount(age, +1)}
-              className="w-10 h-10 rounded-full bg-orange-500 text-white text-xl font-bold active:scale-95"
+              className="inline-flex items-center justify-center min-h-11 min-w-11 h-11 w-11 rounded-full bg-[var(--accent)] text-[#f7faf9] text-xl font-bold active:scale-95"
               aria-label={`${AGE_LABELS[age]}を1人増やす`}
             >
               +

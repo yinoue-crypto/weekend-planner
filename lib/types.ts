@@ -220,6 +220,10 @@ export type WeatherSnapshot = {
   precipitationProbability: number;
   description: string;
   fetchedAt: string;
+  /** 最低気温（取得できた場合のみ） */
+  temperatureMinC?: number;
+  /** この予報の対象日 (YYYY-MM-DD) */
+  dateISO?: string;
 };
 
 export type PlaceTag =
@@ -288,7 +292,47 @@ export type SessionChoices = {
   /** 拠点からの概算移動時間（分）の範囲 */
   travelTimeRange: TravelTimeRange;
   preferIndoor: boolean;
+  /** お出かけ対象日 (YYYY-MM-DD)。未指定は今日 */
+  targetDate?: string;
 };
+
+/** targetDate を YYYY-MM-DD で返す（未指定・不正は日本時間の今日） */
+export function resolveTargetDate(choices: Pick<SessionChoices, "targetDate">): string {
+  const raw = choices.targetDate;
+  if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  return todayISOJapan();
+}
+
+export function toDateISO(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * 日本時間での今日 (YYYY-MM-DD)。
+ * Vercel(UTC)のサーバーコンポーネントでも JST 0〜9時に日付がズレない。
+ */
+export function todayISOJapan(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(
+    new Date(),
+  );
+}
+
+export function formatTargetDateLabel(dateISO: string): string {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  const date = new Date(y!, (m ?? 1) - 1, d ?? 1);
+  const youbi = ["日", "月", "火", "水", "木", "金", "土"][date.getDay()];
+  const today = todayISOJapan();
+  // 「明日」= 今日(JST)の翌暦日。UTC深夜でもズレないよう文字列日付から算出
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  if (dateISO === today) return `今日(${youbi})`;
+  if (dateISO === tomorrow) return `明日(${youbi})`;
+  return `${m}/${d}(${youbi})`;
+}
 
 export function normalizeSessionChoices(
   choices: SessionChoices & {
@@ -307,6 +351,18 @@ export type ScoredPlace = {
   place: Place;
   score: number;
   reasons: string[];
+};
+
+/**
+ * 役割別の候補プール。
+ * activities = 観光・遊び（飲食・温泉以外）/ food = 飲食店 / onsen = 温泉。
+ * ランチ枠は food、温泉気分の締め枠は onsen から選ぶことで
+ * 「午前は公園・昼はレストラン・午後は水族館」型の王道プランを構成できる。
+ */
+export type CandidatePools = {
+  activities: ScoredPlace[];
+  food: ScoredPlace[];
+  onsen: ScoredPlace[];
 };
 
 /** プラン内の1停留所の役割 */

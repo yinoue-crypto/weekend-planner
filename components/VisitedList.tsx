@@ -28,34 +28,34 @@ function VisitRow({
   return (
     <li
       className={[
-        "flex items-center gap-3 rounded-2xl bg-white dark:bg-stone-800 border-2 border-stone-100 dark:border-stone-700",
+        "flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface)]",
         compact ? "px-3 py-2.5" : "px-4 py-3",
       ].join(" ")}
     >
-      <div className="shrink-0 w-9 h-9 rounded-full bg-green-100 dark:bg-green-950/40 flex items-center justify-center text-lg">
+      <div className="shrink-0 w-9 h-9 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center text-base">
         ✓
       </div>
       <div className="flex-1 min-w-0">
-        <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+        <div className="font-medium text-[var(--ink)] truncate">
           {v.placeName}
         </div>
-        <div className="text-xs text-stone-500 dark:text-stone-400">
+        <div className="text-xs text-muted">
           {formatVisitedAt(v.visitedAt)}
-          {distanceLabel ? (
-            <>
-              <span className="text-stone-300 dark:text-stone-600"> · </span>
-              {distanceLabel}
-            </>
-          ) : null}
+          {distanceLabel ? <> · {distanceLabel}</> : null}
         </div>
       </div>
       <div className="flex shrink-0 gap-1">
         {v.lat !== 0 || v.lng !== 0 ? (
           <a
-            href={googleMapsSearchUrl({ name: v.placeName, lat: v.lat, lng: v.lng })}
+            href={googleMapsSearchUrl({
+              name: v.placeName,
+              area: v.placeArea,
+              lat: v.lat,
+              lng: v.lng,
+            })}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-xs px-2 py-1 rounded-lg bg-stone-100 dark:bg-stone-700 text-stone-700 dark:text-stone-200 min-h-11 flex items-center"
+            className="text-xs px-2 min-h-11 flex items-center text-[var(--accent)] font-medium"
           >
             地図
           </a>
@@ -64,7 +64,7 @@ function VisitRow({
           <button
             type="button"
             onClick={() => onRemove(v.placeId)}
-            className="text-xs px-2 py-1 rounded-lg text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-700 min-h-11"
+            className="text-xs px-2 min-h-11 text-muted active:opacity-70"
             aria-label={`${v.placeName}を行ったリストから削除`}
           >
             削除
@@ -78,8 +78,8 @@ function VisitRow({
 export default function VisitedList({ visits, home, onRemove, compact, grouped }: Props) {
   if (visits.length === 0) {
     return (
-      <p className="text-sm text-stone-500 dark:text-stone-400 py-2">
-        まだ記録がありません。候補で「行った！」を押すとここに追加されます。
+      <p className="text-sm text-muted py-2">
+        まだ記録がありません。プランや候補で「行った」を押すとここに追加されます。
       </p>
     );
   }
@@ -90,11 +90,9 @@ export default function VisitedList({ visits, home, onRemove, compact, grouped }
       <div className="space-y-4">
         {groups.map((g) => (
           <section key={g.region}>
-            <h3 className="text-sm font-bold text-stone-700 dark:text-stone-300 mb-2 flex items-center gap-2">
+            <h3 className="text-sm font-medium text-[var(--ink)] mb-2 flex items-center gap-2">
               <span>{g.region}</span>
-              <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                {g.visits.length}件
-              </span>
+              <span className="text-xs text-muted">{g.visits.length}件</span>
             </h3>
             <ul className="space-y-2">
               {g.visits.map((v) => (

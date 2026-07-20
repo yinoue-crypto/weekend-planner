@@ -51,6 +51,57 @@ export async function kvSet(key: string, value: string): Promise<boolean> {
   return res.ok;
 }
 
+/**
+ * 原子的インクリメント + 初回のみ TTL 付与（INCR + EXPIRE NX のパイプライン）。
+ * 戻り値: INCR 後のカウント値。KV 未設定・通信/コマンド失敗時は -1
+ * （呼び出し側でメモリ方式等へフォールバックすること）。
+ */
+export async function kvIncrEx(key: string, ttlSeconds: number): Promise<number> {
+  const creds = restCredentials();
+  if (!creds) return -1;
+
+  const ttl = Math.max(1, Math.floor(ttlSeconds));
+  try {
+    const res = await fetch(`${creds.url}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${creds.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", key],
+        ["EXPIRE", key, String(ttl), "NX"],
+      ]),
+      cache: "no-store",
+    });
+    if (!res.ok) return -1;
+
+    const rows = (await res.json()) as Array<{ result?: unknown; error?: string }>;
+    const count = Number(rows?.[0]?.result);
+    if (!Number.isFinite(count) || count < 1) return -1;
+
+    // EXPIRE の NX オプション非対応環境向けフォールバック（初回だけ素の EXPIRE）
+    if (rows?.[1]?.error && count === 1) {
+      try {
+        await fetch(creds.url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${creds.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(["EXPIRE", key, String(ttl)]),
+          cache: "no-store",
+        });
+      } catch {
+        // TTL 付与失敗は致命的ではない（日付入りキー等で自然に使われなくなる）
+      }
+    }
+    return count;
+  } catch {
+    return -1;
+  }
+}
+
 /** SET with expiry (seconds). Returns false if KV is unavailable. */
 export async function kvSetEx(
   key: string,

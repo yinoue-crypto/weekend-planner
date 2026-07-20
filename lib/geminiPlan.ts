@@ -1,6 +1,8 @@
 import { distanceKm, estimateTravelMinutes } from "./distance";
-import { buildDayPlan } from "./plan";
+import { buildDayPlan, recalcStopTimes } from "./plan";
+import { isFoodVenue } from "./food";
 import type {
+  CandidatePools,
   DayPlan,
   HomeBase,
   Place,
@@ -20,7 +22,12 @@ import {
 /** 最小コスト向け。必要なら GEMINI_MODEL で上書き */
 const DEFAULT_MODEL = "gemini-2.5-flash-lite";
 /** 候補は短く渡してトークン節約 */
-const MAX_CANDIDATES = 16;
+const MAX_ACTIVITY_CANDIDATES = 14;
+const MAX_FOOD_CANDIDATES = 8;
+const MAX_ONSEN_CANDIDATES = 4;
+const GEMINI_TIMEOUT_MS = 10_000;
+const TIME_LABEL_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
+
 const VALID_ROLES = new Set<PlanStopRole>(
   Object.keys(PLAN_STOP_ROLE_LABELS) as PlanStopRole[],
 );
@@ -73,46 +80,80 @@ function familyLabel(choices: SessionChoices): string {
   return [...counts.entries()].map(([k, n]) => `${k}${n}人`).join("・");
 }
 
-function candidatePayload(scored: ScoredPlace[]) {
-  return scored.map((s, i) => ({
-    r: i + 1,
+function candidatePayload(scored: ScoredPlace[], pool: string) {
+  return scored.map((s) => ({
     id: s.place.id,
+    p: pool,
     n: s.place.name,
     a: s.place.area,
     lat: Math.round(s.place.lat * 1000) / 1000,
     lng: Math.round(s.place.lng * 1000) / 1000,
-    tags: s.place.tags.slice(0, 6),
+    tags: s.place.tags.slice(0, 5),
     food: (s.place.foodCategories ?? []).slice(0, 3),
     d: s.place.description.slice(0, 40),
     why: s.reasons.slice(0, 2),
   }));
 }
 
+/** avoid指定の候補を後ろへ回す（候補が少ない地域でも選択肢は残す） */
+function deprioritizeAvoided(
+  scored: ScoredPlace[],
+  avoidIds: Set<string>,
+): ScoredPlace[] {
+  if (avoidIds.size === 0) return scored;
+  return [
+    ...scored.filter((s) => !avoidIds.has(s.place.id)),
+    ...scored.filter((s) => avoidIds.has(s.place.id)),
+  ];
+}
+
 function buildPrompt(input: {
   choices: SessionChoices;
   weather: WeatherSnapshot | null;
   home: HomeBase;
-  candidates: ScoredPlace[];
+  pools: CandidatePools;
   varietyHint?: string;
+  avoidIds?: Set<string>;
 }): string {
-  const { choices, weather, home, candidates, varietyHint } = input;
+  const { choices, weather, home, pools, varietyHint } = input;
+  const avoidIds = input.avoidIds ?? new Set<string>();
   const moods = choices.moods.map((m) => MOOD_LABELS[m]).join("、");
   const foods =
     choices.foodCategories.length > 0
       ? choices.foodCategories.map((c) => FOOD_CATEGORY_LABELS[c]).join("、")
       : "なし";
   const durationJa =
-    choices.duration === "full"
-      ? "終日(10:00-18:00)"
-      : "半日(10:00-15:30)";
+    choices.duration === "full" ? "終日(10:00-18:00)" : "半日(10:00-15:30)";
+
+  const candidates = [
+    ...candidatePayload(
+      deprioritizeAvoided(pools.activities, avoidIds).slice(0, MAX_ACTIVITY_CANDIDATES),
+      "act",
+    ),
+    ...candidatePayload(
+      deprioritizeAvoided(pools.food, avoidIds).slice(0, MAX_FOOD_CANDIDATES),
+      "food",
+    ),
+    ...candidatePayload(
+      deprioritizeAvoided(pools.onsen, avoidIds).slice(0, MAX_ONSEN_CANDIDATES),
+      "onsen",
+    ),
+  ];
+  const avoidInPrompt = [...avoidIds].filter((id) =>
+    candidates.some((c) => c.id === id),
+  );
+  const avoidRule =
+    avoidInPrompt.length > 0
+      ? `・前回使用id(${avoidInPrompt.join(",")})は他候補で組める限り使用禁止`
+      : "";
 
   return `家族向けお出かけプランナー。候補idのみ使用し${durationJa}コースをJSONで返す。
 
 条件: 拠点${home.label}(${home.lat},${home.lng}) / ${familyLabel(choices)} / 気分:${moods} / グルメ:${foods} / 予算:${budgetLabel(choices.budget)} / 移動:${transportLabel(choices.transport)} / 屋内希望:${choices.preferIndoor ? "Y" : "N"} / 天気:${weather ? `${weather.description} 降水${weather.precipitationProbability}% ${weather.temperatureC}C` : "不明"}${varietyHint ? ` / ${varietyHint}` : ""}
 
-ルール: placeIdは候補idのみ・重複禁止・半日2-3/終日3-4 stops・終日orグルメならlunch1つ・roleはmorning|lunch|afternoon|evening・時刻HH:MM・tip40字以内・近い順優先・架空スポット禁止
+ルール: placeIdは候補idのみ・重複禁止・半日2-3/終日3-4 stops・lunch枠は必ずp=foodの候補から1つ(foodが空ならlunch無し)・p=actをlunchに入れるの禁止・温泉希望ありなら最後の枠にp=onsen・roleはmorning|lunch|afternoon|evening・時刻はHH:MM形式・tip40字以内・移動が近い順を優先・架空スポット禁止${avoidRule}
 
-候補:${JSON.stringify(candidatePayload(candidates))}
+候補:${JSON.stringify(candidates)}
 
 出力JSONのみ: {"title":"","summary":"","stops":[{"placeId":"","role":"morning","startLabel":"10:00","endLabel":"12:00","tip":""}]}`;
 }
@@ -165,18 +206,29 @@ function materializePlan(
   const used = new Set<string>();
   const stops: PlanStop[] = [];
   let cursor: { lat: number; lng: number } = home;
+  let timesValid = true;
 
   for (const draftStop of draft.stops) {
     if (used.has(draftStop.placeId)) continue;
     const place = placeById.get(draftStop.placeId);
     if (!place) continue;
-    const role = (
+
+    let role = (
       VALID_ROLES.has(draftStop.role as PlanStopRole)
         ? draftStop.role
         : stops.length === 0
           ? "morning"
           : "afternoon"
     ) as PlanStopRole;
+
+    // ランチ枠に非飲食が入っていたら役割を付け替える（枠の型を守る）
+    if (role === "lunch" && !isFoodVenue(place)) {
+      role = stops.length === 0 ? "morning" : "afternoon";
+    }
+
+    if (!TIME_LABEL_RE.test(draftStop.startLabel) || !TIME_LABEL_RE.test(draftStop.endLabel)) {
+      timesValid = false;
+    }
 
     const travel = estimateTravelMinutes(
       distanceKm(cursor, place),
@@ -186,8 +238,8 @@ function materializePlan(
     stops.push({
       order: stops.length + 1,
       role,
-      startLabel: draftStop.startLabel || "10:00",
-      endLabel: draftStop.endLabel || "12:00",
+      startLabel: draftStop.startLabel,
+      endLabel: draftStop.endLabel,
       place,
       travelFromPreviousMinutes: travel,
       tip: draftStop.tip || place.description.slice(0, 40),
@@ -197,14 +249,17 @@ function materializePlan(
 
   if (stops.length === 0) return null;
 
+  // 時刻表記が壊れていたらルール版の時刻に引き直す
+  const finalStops = timesValid ? stops : recalcStopTimes(stops, home, choices.transport);
+
   return {
     title: draft.title || "今日のお出かけプラン",
-    summary: draft.summary || stops.map((s) => s.place.name).join(" → "),
+    summary: draft.summary || finalStops.map((s) => s.place.name).join(" → "),
     duration: choices.duration,
     home,
     choices,
     weather,
-    stops,
+    stops: finalStops,
     createdAt: new Date().toISOString(),
     generatedBy: "gemini",
     model,
@@ -229,6 +284,7 @@ async function callGemini(prompt: string, model: string): Promise<string> {
       },
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -253,44 +309,46 @@ export type GeneratePlanInput = {
   choices: SessionChoices;
   weather: WeatherSnapshot | null;
   home: HomeBase;
-  ranked: ScoredPlace[];
+  pools: CandidatePools;
   varietyHint?: string;
+  /** 前回プランの停留所ID（別プラン生成時に構成を変えるため） */
+  avoidIds?: string[];
 };
 
 /**
- * Gemini でプランを洗練。失敗・未設定時はルールベースにフォールバック。
- * スポット自体は ranked 候補からのみ選ぶ（幻覚防止）。
+ * Gemini でプランを洗練。失敗・未設定・10秒超過時はルールベースにフォールバック。
+ * スポット自体はプール候補からのみ選ぶ（幻覚防止）。
  */
 export async function generateDayPlanWithGemini(
   input: GeneratePlanInput,
 ): Promise<{ plan: DayPlan; usedGemini: boolean; error?: string }> {
-  const ranked = input.ranked.slice(0, MAX_CANDIDATES);
-  const fallback = buildDayPlan(
-    ranked,
-    input.choices,
-    input.weather,
-    input.home,
-  );
+  const avoidIds = new Set(input.avoidIds ?? []);
+  const fallback = buildDayPlan(input.pools, input.choices, input.weather, input.home, {
+    avoidIds,
+  });
   fallback.generatedBy = "rules";
 
-  if (ranked.length === 0) {
-    return { plan: fallback, usedGemini: false };
-  }
-
-  if (!isGeminiConfigured()) {
+  const totalCandidates =
+    input.pools.activities.length + input.pools.food.length + input.pools.onsen.length;
+  if (totalCandidates === 0 || !isGeminiConfigured()) {
     return { plan: fallback, usedGemini: false };
   }
 
   const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
-  const placeById = new Map(ranked.map((s) => [s.place.id, s.place]));
+  const placeById = new Map(
+    [...input.pools.activities, ...input.pools.food, ...input.pools.onsen].map(
+      (s) => [s.place.id, s.place] as const,
+    ),
+  );
 
   try {
     const prompt = buildPrompt({
       choices: input.choices,
       weather: input.weather,
       home: input.home,
-      candidates: ranked,
+      pools: input.pools,
       varietyHint: input.varietyHint,
+      avoidIds,
     });
     const text = await callGemini(prompt, model);
     const draft = parseAiJson(text);

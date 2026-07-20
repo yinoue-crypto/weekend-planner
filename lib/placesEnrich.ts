@@ -4,20 +4,34 @@
  */
 import {
   applyEnrichment,
+  openStateFor,
   type PlaceEnrichment,
+  type RegularPeriod,
 } from "./placeEnrichment";
-import { isKvConfigured, kvGet, kvSetEx } from "./upstash";
+import { distanceKm } from "./distance";
+import { isKvConfigured, kvGet, kvIncrEx, kvSetEx } from "./upstash";
 import type { Place } from "./types";
 
-export type { PlaceEnrichment };
-export { applyEnrichment };
+export type { PlaceEnrichment, RegularPeriod };
+export { applyEnrichment, openStateFor };
 
 /** 1リクエストあたりの Text Search 上限（キャッシュヒットは含まない） */
 const MAX_ENRICH_PER_REQUEST = 3;
+/** 1リクエストで受け付ける対象件数（キャッシュヒットは課金なしで全件返す） */
+const MAX_TARGETS_PER_REQUEST = 6;
 /** 1日あたりの Text Search 新規呼び出し上限（グローバル） */
 const DEFAULT_DAILY_BUDGET = 40;
 const ENRICH_TTL_SECONDS = 60 * 60 * 24 * 30; // 30日
 const DAILY_KEY_TTL = 60 * 60 * 36;
+/**
+ * キャッシュ世代。v2 は currentOpeningHours.openNow（瞬間値）を保存していたため、
+ * v3 に切り替えて旧エントリを自然失効させる（regularPeriods を保存する世代）。
+ */
+const CACHE_PREFIX = "place-enrich:v3:";
+/** searchText の返却座標が要求座標からこの距離を超えたら誤マッチとして破棄 */
+const MAX_MATCH_DISTANCE_KM = 2;
+/** キャッシュ肥大防止（通常は週7×分割でも十分収まる） */
+const MAX_PERIODS = 28;
 
 export function isPlacesEnrichConfigured(): boolean {
   return Boolean(getPlacesApiKey());
@@ -49,17 +63,51 @@ function todayKey(): string {
   return `places-enrich:daily:${y}-${m}-${day}`;
 }
 
-async function getDailyUsed(): Promise<number> {
-  if (!isKvConfigured()) return 0;
-  const raw = await kvGet(todayKey());
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+/** KV 未設定・KV障害時のフォールバック（インスタンス単位のベストエフォート） */
+let memoryDayKey = "";
+let memoryDayCount = 0;
+
+function memoryIncr(key: string): number {
+  if (memoryDayKey !== key) {
+    memoryDayKey = key;
+    memoryDayCount = 0;
+  }
+  memoryDayCount += 1;
+  return memoryDayCount;
 }
 
-async function bumpDailyUsed(by: number): Promise<void> {
-  if (!isKvConfigured() || by <= 0) return;
-  const used = await getDailyUsed();
-  await kvSetEx(todayKey(), String(used + by), DAILY_KEY_TTL);
+/**
+ * 予算1枠を原子的に消費する（Redis INCR ベース）。
+ * ok=false なら Google 呼び出しをしてはならない（カウンタの超過分は実呼び出しが
+ * 発生しないため無害）。
+ */
+async function tryConsumeBudget(
+  budget: number,
+): Promise<{ ok: boolean; used: number }> {
+  const key = todayKey();
+  if (isKvConfigured()) {
+    const n = await kvIncrEx(key, DAILY_KEY_TTL);
+    if (n >= 1) {
+      return { ok: n <= budget, used: n };
+    }
+    // KV 障害時はメモリ方式へフォールバック
+  }
+  const m = memoryIncr(key);
+  return { ok: m <= budget, used: m };
+}
+
+/** 表示用の現在使用数（課金なし・非厳密） */
+async function peekDailyUsed(): Promise<number> {
+  if (isKvConfigured()) {
+    try {
+      const raw = await kvGet(todayKey());
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0) return n;
+    } catch {
+      // フォールスルーしてメモリ値を返す
+    }
+  }
+  return memoryDayKey === todayKey() ? memoryDayCount : 0;
 }
 
 type SearchTextResponse = {
@@ -68,33 +116,90 @@ type SearchTextResponse = {
     rating?: number;
     userRatingCount?: number;
     googleMapsUri?: string;
-    currentOpeningHours?: { openNow?: boolean };
+    location?: { latitude?: number; longitude?: number };
+    regularOpeningHours?: {
+      periods?: Array<{
+        open?: { day?: number; hour?: number; minute?: number };
+        close?: { day?: number; hour?: number; minute?: number };
+      }>;
+    };
     photos?: Array<{ name?: string }>;
   }>;
 };
 
-async function searchOne(
+function sanitizePeriods(
+  raw:
+    | Array<{
+        open?: { day?: number; hour?: number; minute?: number };
+        close?: { day?: number; hour?: number; minute?: number };
+      }>
+    | undefined,
+): RegularPeriod[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: RegularPeriod[] = [];
+  for (const p of raw.slice(0, MAX_PERIODS)) {
+    const o = p?.open;
+    if (
+      !o ||
+      typeof o.day !== "number" ||
+      o.day < 0 ||
+      o.day > 6 ||
+      typeof o.hour !== "number" ||
+      typeof o.minute !== "number"
+    ) {
+      continue;
+    }
+    const period: RegularPeriod = {
+      open: { day: o.day, hour: o.hour, minute: o.minute },
+    };
+    const c = p?.close;
+    if (
+      c &&
+      typeof c.day === "number" &&
+      c.day >= 0 &&
+      c.day <= 6 &&
+      typeof c.hour === "number" &&
+      typeof c.minute === "number"
+    ) {
+      period.close = { day: c.day, hour: c.hour, minute: c.minute };
+    }
+    out.push(period);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+async function readCache(placeId: string): Promise<PlaceEnrichment | null> {
+  if (!isKvConfigured()) return null;
+  try {
+    const cached = await kvGet(`${CACHE_PREFIX}${placeId}`);
+    if (!cached) return null;
+    return JSON.parse(cached) as PlaceEnrichment;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCache(enrichment: PlaceEnrichment): Promise<void> {
+  if (!isKvConfigured()) return;
+  try {
+    await kvSetEx(
+      `${CACHE_PREFIX}${enrichment.placeId}`,
+      JSON.stringify(enrichment),
+      ENRICH_TTL_SECONDS,
+    );
+  } catch {
+    // キャッシュ書込失敗は致命的ではない
+  }
+}
+
+/** Google searchText を1件呼ぶ（呼び出し前に予算・クールダウンの消費が済んでいること） */
+async function fetchOne(
   apiKey: string,
   place: Pick<Place, "id" | "name" | "lat" | "lng">,
-): Promise<{ enrichment: PlaceEnrichment; billed: boolean }> {
-  const cacheKey = `place-enrich:v2:${place.id}`;
-  if (isKvConfigured()) {
-    const cached = await kvGet(cacheKey);
-    if (cached) {
-      try {
-        return {
-          enrichment: JSON.parse(cached) as PlaceEnrichment,
-          billed: false,
-        };
-      } catch {
-        // continue
-      }
-    }
-  }
-
-  const fieldMask = photosEnabled()
-    ? "places.id,places.rating,places.userRatingCount,places.currentOpeningHours.openNow,places.photos,places.googleMapsUri"
-    : "places.id,places.rating,places.userRatingCount,places.currentOpeningHours.openNow,places.googleMapsUri";
+): Promise<PlaceEnrichment> {
+  const baseFields =
+    "places.id,places.rating,places.userRatingCount,places.regularOpeningHours.periods,places.location,places.googleMapsUri";
+  const fieldMask = photosEnabled() ? `${baseFields},places.photos` : baseFields;
 
   const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST",
@@ -115,6 +220,8 @@ async function searchOne(
       },
     }),
     cache: "no-store",
+    // ルートの maxDuration(30s) 内に最大3件が収まるように
+    signal: AbortSignal.timeout(8_000),
   });
 
   if (!res.ok) {
@@ -126,10 +233,23 @@ async function searchOne(
   const hit = data.places?.[0];
   if (!hit) {
     const empty: PlaceEnrichment = { placeId: place.id };
-    if (isKvConfigured()) {
-      await kvSetEx(cacheKey, JSON.stringify(empty), ENRICH_TTL_SECONDS);
+    await writeCache(empty);
+    return empty;
+  }
+
+  // 誤マッチ検知: 返却座標が要求座標から離れすぎていたら rating 等を付けず破棄
+  const hitLat = hit.location?.latitude;
+  const hitLng = hit.location?.longitude;
+  if (typeof hitLat === "number" && typeof hitLng === "number") {
+    const km = distanceKm(
+      { lat: place.lat, lng: place.lng },
+      { lat: hitLat, lng: hitLng },
+    );
+    if (km > MAX_MATCH_DISTANCE_KM) {
+      const empty: PlaceEnrichment = { placeId: place.id };
+      await writeCache(empty);
+      return empty;
     }
-    return { enrichment: empty, billed: true };
   }
 
   let photoUrl: string | undefined;
@@ -147,15 +267,13 @@ async function searchOne(
     rating: typeof hit.rating === "number" ? hit.rating : undefined,
     userRatingCount:
       typeof hit.userRatingCount === "number" ? hit.userRatingCount : undefined,
-    openNow: hit.currentOpeningHours?.openNow,
+    regularPeriods: sanitizePeriods(hit.regularOpeningHours?.periods),
     googleMapsUri: hit.googleMapsUri,
     photoUrl,
   };
 
-  if (isKvConfigured()) {
-    await kvSetEx(cacheKey, JSON.stringify(enrichment), ENRICH_TTL_SECONDS);
-  }
-  return { enrichment, billed: true };
+  await writeCache(enrichment);
+  return enrichment;
 }
 
 export type EnrichPlacesResult = {
@@ -168,78 +286,105 @@ export type EnrichPlacesResult = {
   error?: string;
 };
 
+export type EnrichPlacesOptions = {
+  /**
+   * 最初の課金呼び出し（Google API）の直前に一度だけ呼ばれる。
+   * IPクールダウン等の「実呼び出し時のみ消費したい」処理に使う。
+   */
+  beforeFirstBilledCall?: () => Promise<void>;
+};
+
 export async function enrichPlaces(
   places: Array<Pick<Place, "id" | "name" | "lat" | "lng">>,
+  options?: EnrichPlacesOptions,
 ): Promise<EnrichPlacesResult> {
   const apiKey = getPlacesApiKey();
   const budget = dailyBudget();
-  const dailyUsed = await getDailyUsed();
 
   if (!apiKey) {
     return {
       enrichments: [],
       usedPlaces: false,
       billedCalls: 0,
-      dailyUsed,
+      dailyUsed: await peekDailyUsed(),
       dailyBudget: budget,
     };
   }
 
-  if (dailyUsed >= budget) {
-    return {
-      enrichments: [],
-      usedPlaces: true,
-      billedCalls: 0,
-      dailyUsed,
-      dailyBudget: budget,
-      skippedByBudget: true,
-      error: `本日の Places 上限（${budget}回）に達したため補強をスキップしました`,
-    };
-  }
-
-  const remaining = budget - dailyUsed;
-  const targets = places.slice(0, Math.min(MAX_ENRICH_PER_REQUEST, remaining));
+  // 対象は最大6件受け付け、キャッシュヒットは課金ゼロで全件返す。
+  // 新規の Text Search だけを MAX_ENRICH_PER_REQUEST(3) に制限する
+  // （旧実装は cap にキャッシュヒットも算入していて4件目以降が永久に補強されなかった）。
+  const targets = places.slice(0, MAX_TARGETS_PER_REQUEST);
   const enrichments: PlaceEnrichment[] = [];
   let billedCalls = 0;
+  let dailyUsed = 0;
+  let skippedByBudget = false;
+  let error: string | undefined;
+  let consumedCooldown = false;
+  let stopBilling = false;
 
-  try {
-    for (const p of targets) {
-      if (dailyUsed + billedCalls >= budget) break;
-      const row = await searchOne(apiKey, p);
-      enrichments.push(row.enrichment);
-      if (row.billed) billedCalls += 1;
-      // 連続呼び出しの間隔を空けてスパイクを抑える
-      await new Promise((r) => setTimeout(r, 120));
+  for (const p of targets) {
+    // キャッシュヒットは課金・予算消費なし
+    const cached = await readCache(p.id);
+    if (cached) {
+      enrichments.push(cached);
+      continue;
     }
-    if (billedCalls > 0) {
-      await bumpDailyUsed(billedCalls);
+
+    // 新規呼び出しの上限・エラー後は、以降のキャッシュヒットだけ拾い続ける
+    if (stopBilling || billedCalls >= MAX_ENRICH_PER_REQUEST) continue;
+
+    // 予算1枠を原子的に消費（並行実行でも突破されない）
+    const slot = await tryConsumeBudget(budget);
+    dailyUsed = Math.max(dailyUsed, slot.used);
+    if (!slot.ok) {
+      skippedByBudget = true;
+      stopBilling = true;
+      continue;
     }
-    return {
-      enrichments,
-      usedPlaces: true,
-      billedCalls,
-      dailyUsed: dailyUsed + billedCalls,
-      dailyBudget: budget,
-      skippedByBudget: remaining < places.length && dailyUsed + billedCalls >= budget,
-    };
-  } catch (e) {
-    if (billedCalls > 0) {
-      await bumpDailyUsed(billedCalls);
+
+    try {
+      if (!consumedCooldown && options?.beforeFirstBilledCall) {
+        consumedCooldown = true;
+        await options.beforeFirstBilledCall();
+      }
+      const row = await fetchOne(apiKey, p);
+      billedCalls += 1;
+      enrichments.push(row);
+    } catch (e) {
+      // 予算枠は消費済みのまま（保守的にカウント）
+      error = e instanceof Error ? e.message : "Places 補強に失敗しました";
+      stopBilling = true;
+      continue;
     }
-    return {
-      enrichments,
-      usedPlaces: true,
-      billedCalls,
-      dailyUsed: dailyUsed + billedCalls,
-      dailyBudget: budget,
-      error: e instanceof Error ? e.message : "Places 補強に失敗しました",
-    };
+
+    // 連続呼び出しの間隔を空けてスパイクを抑える
+    await new Promise((r) => setTimeout(r, 120));
   }
+
+  if (dailyUsed === 0) {
+    dailyUsed = await peekDailyUsed();
+  }
+
+  const result: EnrichPlacesResult = {
+    enrichments,
+    usedPlaces: true,
+    billedCalls,
+    dailyUsed,
+    dailyBudget: budget,
+  };
+  if (skippedByBudget) {
+    result.skippedByBudget = true;
+    result.error = `本日の Places 上限（${budget}回）に達したため補強をスキップしました`;
+  }
+  if (error) result.error = error;
+  return result;
 }
 
 export function enrichLimits() {
   return {
     maxPerRequest: MAX_ENRICH_PER_REQUEST,
+    maxTargetsPerRequest: MAX_TARGETS_PER_REQUEST,
     dailyBudget: dailyBudget(),
     photosEnabled: photosEnabled(),
     cacheDays: 30,

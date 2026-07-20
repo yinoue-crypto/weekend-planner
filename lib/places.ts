@@ -2,12 +2,15 @@ import type { Place } from "./types";
 import { normalizeFoodCategories } from "./types";
 import seedNagoya from "@/data/seed-places-nagoya.json";
 import seedKansaiTokai from "@/data/seed-places-kansai-tokai.json";
-import osmData from "@/data/seed-places-osm.json";
+import catalogStats from "@/data/catalog-stats.json";
+
+// 注意: このモジュールはクライアントバンドルに含まれる。
+// 大容量の seed-places-osm.json は絶対に import しない（サーバ側 placesServer.ts のみ）。
+// 件数表示はビルド時生成の data/catalog-stats.json を使う。
 
 const curatedNagoya = (seedNagoya as Place[]).map(normalizePlaceFood);
 const curatedKansaiTokai = (seedKansaiTokai as Place[]).map(normalizePlaceFood);
 const curatedSeed = mergePlacesById([...curatedNagoya, ...curatedKansaiTokai]);
-const osmSeed = (osmData as Place[]).map(normalizePlaceFood);
 
 function normalizePlaceFood(place: Place): Place {
   if (!place.foodCategories?.length) return place;
@@ -17,7 +20,7 @@ function normalizePlaceFood(place: Place): Place {
   };
 }
 
-function mergePlacesById(places: Place[]): Place[] {
+export function mergePlacesById(places: Place[]): Place[] {
   const ids = new Set<string>();
   const result: Place[] = [];
   for (const p of places) {
@@ -33,59 +36,29 @@ export function getCuratedSeedPlaces(): Place[] {
   return curatedSeed;
 }
 
-/** 手入れ + OSM 取り込み（id 重複時は手入れ優先） */
-export function getSeedPlaces(): Place[] {
-  return mergePlacesById([...curatedSeed, ...osmSeed]);
-}
-
-const allSeedPlaces = mergePlacesById([...curatedSeed, ...osmSeed]);
-
 export function getPlaceCatalogStats(): {
   total: number;
   curated: number;
   osm: number;
-  curatedNagoya: number;
-  curatedKansaiTokai: number;
 } {
+  const stats = catalogStats as { total?: number; curated?: number; osm?: number };
   return {
-    total: allSeedPlaces.length,
-    curated: curatedSeed.length,
-    osm: osmSeed.length,
-    curatedNagoya: curatedNagoya.length,
-    curatedKansaiTokai: curatedKansaiTokai.length,
+    total: stats.total ?? curatedSeed.length,
+    curated: stats.curated ?? curatedSeed.length,
+    osm: stats.osm ?? 0,
   };
 }
 
-export function findPlaceById(id: string, extras: Place[] = []): Place | undefined {
-  return [...extras, ...allSeedPlaces].find((p) => p.id === id);
-}
-
-export function getAllPlaces(extras: Place[] = []): Place[] {
-  const ids = new Set<string>();
-  const result: Place[] = [];
-  for (const p of [...extras, ...allSeedPlaces]) {
-    if (ids.has(p.id)) continue;
-    ids.add(p.id);
-    result.push(p);
-  }
-  return result;
-}
-
 /**
- * 厳選シード優先でマージ（id 重複は先勝ち）。
- * liveOsm は拠点まわりのライブ取得分。
+ * 表示用カタログのマージ（id 重複は先勝ち）。
+ * apiPlaces は /api/places/nearby の返却分
+ * （バンドルOSMシードの近傍ぶん + ライブOSM + Places補強）。
  */
 export function mergePlaceCatalog(input: {
   favorites?: Place[];
-  liveOsm?: Place[];
+  apiPlaces?: Place[];
 }): Place[] {
   const favorites = input.favorites ?? [];
-  const liveOsm = input.liveOsm ?? [];
-  // 優先: favorites → curated → bundled OSM seed → live OSM
-  return mergePlacesById([
-    ...favorites,
-    ...curatedSeed,
-    ...osmSeed,
-    ...liveOsm,
-  ]);
+  const apiPlaces = input.apiPlaces ?? [];
+  return mergePlacesById([...favorites, ...curatedSeed, ...apiPlaces]);
 }

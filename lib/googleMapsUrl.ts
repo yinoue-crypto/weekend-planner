@@ -7,36 +7,63 @@ export type ParsedLocation = {
 };
 
 /**
- * Generate a Google Maps deep link for a place.
+ * スポットの地図リンク。
+ * Places 補強で正規の googleMapsUri が取れていればそれを優先
+ * （店舗ページが開き、営業時間・口コミ・写真が見える）。
+ * 無ければ「名前 + エリア」のテキスト検索で POI ページを狙い、
+ * 名前が無いときだけ座標ピンに落とす。
  */
-export function googleMapsSearchUrl(place: Pick<Place, "name" | "lat" | "lng">): string {
-  const labeled = encodeURIComponent(place.name);
-  return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}(${labeled})`;
+export function googleMapsSearchUrl(
+  place: Pick<Place, "name" | "lat" | "lng"> &
+    Partial<Pick<Place, "area">> & { googleMapsUri?: string },
+): string {
+  if (place.googleMapsUri && /^https:\/\/(maps\.google\.com|www\.google\.com\/maps)/.test(place.googleMapsUri)) {
+    return place.googleMapsUri;
+  }
+  const name = place.name?.trim();
+  if (name) {
+    const query = encodeURIComponent(`${name} ${place.area ?? ""}`.trim());
+    return `https://www.google.com/maps/search/?api=1&query=${query}`;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`;
 }
 
 export function googleMapsDirectionsUrl(
-  place: Pick<Place, "lat" | "lng">,
+  place: Pick<Place, "lat" | "lng"> & Partial<Pick<Place, "name">>,
   travelmode: "driving" | "walking" | "transit" | "bicycling" = "driving",
+  origin?: { lat: number; lng: number },
 ): string {
-  return `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}&travelmode=${travelmode}`;
+  const params = new URLSearchParams({
+    api: "1",
+    destination: `${place.lat},${place.lng}`,
+    travelmode,
+  });
+  if (origin) {
+    params.set("origin", `${origin.lat},${origin.lng}`);
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
 
 /**
  * 複数停留所のルート（waypoints）。Google Maps の dir リンク。
- * 先頭→経由→最終の順。APIキー不要のディープリンク。
+ * origin（自宅）→ 停留所…→ 最終の順。APIキー不要のディープリンク。
+ * 注意: transit は waypoints 非対応のため呼び出し側で区間リンクに分けること。
  */
 export function googleMapsMultiStopUrl(
   stops: Array<Pick<Place, "lat" | "lng">>,
-  travelmode: "driving" | "walking" | "transit" | "bicycling" = "driving",
+  travelmode: "driving" | "walking" | "bicycling" = "driving",
+  origin?: { lat: number; lng: number },
 ): string | null {
-  if (stops.length < 2) return null;
-  const origin = `${stops[0]!.lat},${stops[0]!.lng}`;
-  const destination = `${stops[stops.length - 1]!.lat},${stops[stops.length - 1]!.lng}`;
-  const via = stops.slice(1, -1);
+  if (stops.length === 0) return null;
+  const points = origin ? [origin, ...stops] : stops;
+  if (points.length < 2) return null;
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const via = points.slice(1, -1);
   const params = new URLSearchParams({
     api: "1",
-    origin,
-    destination,
+    origin: `${first.lat},${first.lng}`,
+    destination: `${last.lat},${last.lng}`,
     travelmode,
   });
   if (via.length > 0) {

@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { generateDayPlanWithGemini, isGeminiConfigured } from "@/lib/geminiPlan";
-import type { HomeBase, Place, ScoredPlace, SessionChoices, WeatherSnapshot } from "@/lib/types";
+import type {
+  CandidatePools,
+  HomeBase,
+  Place,
+  ScoredPlace,
+  SessionChoices,
+  WeatherSnapshot,
+} from "@/lib/types";
 import { normalizeSessionChoices } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -27,10 +34,10 @@ function isPlace(v: unknown): v is Place {
   );
 }
 
-function parseRanked(raw: unknown): ScoredPlace[] {
+function parseScoredList(raw: unknown, max: number): ScoredPlace[] {
   if (!Array.isArray(raw)) return [];
   const out: ScoredPlace[] = [];
-  for (const row of raw.slice(0, 30)) {
+  for (const row of raw.slice(0, max)) {
     if (!isRecord(row) || !isPlace(row.place)) continue;
     const score = typeof row.score === "number" ? row.score : 0;
     const reasons = Array.isArray(row.reasons)
@@ -49,6 +56,30 @@ function parseRanked(raw: unknown): ScoredPlace[] {
     });
   }
   return out;
+}
+
+function parsePools(raw: unknown): CandidatePools {
+  const obj = isRecord(raw) ? raw : {};
+  return {
+    activities: parseScoredList(obj.activities, 30),
+    food: parseScoredList(obj.food, 16),
+    onsen: parseScoredList(obj.onsen, 8),
+  };
+}
+
+function parseWeather(raw: unknown): WeatherSnapshot | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.condition !== "string" ||
+    typeof raw.temperatureC !== "number" ||
+    !Number.isFinite(raw.temperatureC) ||
+    typeof raw.precipitationProbability !== "number" ||
+    !Number.isFinite(raw.precipitationProbability) ||
+    typeof raw.description !== "string"
+  ) {
+    return null;
+  }
+  return raw as unknown as WeatherSnapshot;
 }
 
 export async function GET() {
@@ -87,26 +118,35 @@ export async function POST(request: Request) {
   if (
     typeof home.label !== "string" ||
     typeof home.lat !== "number" ||
-    typeof home.lng !== "number"
+    typeof home.lng !== "number" ||
+    home.lat < -90 ||
+    home.lat > 90 ||
+    home.lng < -180 ||
+    home.lng > 180
   ) {
     return NextResponse.json({ error: "拠点が不正です" }, { status: 400 });
   }
 
-  const weather = (body.weather ?? null) as WeatherSnapshot | null;
-  const ranked = parseRanked(body.ranked);
-  if (ranked.length === 0) {
+  const weather = parseWeather(body.weather);
+  const pools = parsePools(body.pools);
+  const total = pools.activities.length + pools.food.length + pools.onsen.length;
+  if (total === 0) {
     return NextResponse.json({ error: "候補スポットがありません" }, { status: 400 });
   }
 
   const varietyHint =
-    typeof body.varietyHint === "string" ? body.varietyHint.slice(0, 120) : undefined;
+    typeof body.varietyHint === "string" ? body.varietyHint.slice(0, 240) : undefined;
+  const avoidIds = Array.isArray(body.avoidIds)
+    ? body.avoidIds.filter((v): v is string => typeof v === "string").slice(0, 12)
+    : undefined;
 
   const result = await generateDayPlanWithGemini({
     choices,
     weather,
     home,
-    ranked,
+    pools,
     varietyHint,
+    avoidIds,
   });
 
   return NextResponse.json({

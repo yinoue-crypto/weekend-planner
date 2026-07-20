@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import StepShell from "@/components/wizard/StepShell";
 import FamilyStep from "@/components/wizard/FamilyStep";
 import MoodStep from "@/components/wizard/MoodStep";
 import ConstraintsStep from "@/components/wizard/ConstraintsStep";
-import WeatherStep from "@/components/wizard/WeatherStep";
+import { useWeather } from "@/lib/useWeather";
+import { shouldPreferIndoor } from "@/lib/weather";
 import {
   DEFAULT_FAMILY,
   NAGOYA_DEFAULT,
@@ -32,12 +33,43 @@ import {
   DEFAULT_TRAVEL_TIME_RANGE,
   normalizeFoodCategories,
   normalizeTravelTimeRange,
+  resolveTargetDate,
+  toDateISO,
 } from "@/lib/types";
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 3;
+const DRAFT_KEY = "weekend-planner/decide-draft";
+
+type Draft = {
+  step: number;
+  moods: Mood[];
+  foodCategories: FoodCategory[];
+  duration: Duration;
+  budget: Budget;
+  transport: Transport;
+  travelTimeRange: TravelTimeRange;
+  preferIndoor: boolean;
+  manualIndoor: boolean;
+  targetDate: string;
+  savedAt: string;
+};
+
+function loadDraft(): Draft | null {
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as Draft;
+    // 2時間より古い下書きは捨てる（別の日の条件を引きずらない）
+    if (Date.now() - Date.parse(draft.savedAt) > 2 * 60 * 60 * 1000) return null;
+    return draft;
+  } catch {
+    return null;
+  }
+}
 
 export default function DecidePage() {
   const router = useRouter();
+  const [ready, setReady] = useState(false);
   const [step, setStep] = useState(1);
   const [family, setFamily] = useState<FamilyProfile>(DEFAULT_FAMILY);
   const [home, setHome] = useState<HomeBase>(NAGOYA_DEFAULT);
@@ -50,22 +82,122 @@ export default function DecidePage() {
     DEFAULT_TRAVEL_TIME_RANGE,
   );
   const [preferIndoor, setPreferIndoor] = useState(false);
-  const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
+  const [targetDate, setTargetDate] = useState<string>(() => toDateISO(new Date()));
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  // ユーザーが屋内/屋外を手で選んだら、天気による自動提案で上書きしない
+  const manualIndoorRef = useRef(false);
+  const autoAppliedForRef = useRef<string | null>(null);
 
+  const { weather, loading: weatherLoading, error: weatherError, retry } = useWeather(
+    home,
+    targetDate,
+  );
+
+  // 復元: 下書き > 前回セッション > 既定値
   useEffect(() => {
     setFamily(loadFamily());
     setHome(loadHome());
+
+    const draft = loadDraft();
+    if (draft) {
+      setStep(Math.min(Math.max(draft.step, 1), TOTAL_STEPS));
+      setMoods(draft.moods);
+      setFoodCategories(normalizeFoodCategories(draft.foodCategories));
+      setDuration(draft.duration);
+      setBudget(draft.budget);
+      setTransport(draft.transport);
+      setTravelTimeRange(normalizeTravelTimeRange(draft.travelTimeRange));
+      setPreferIndoor(draft.preferIndoor);
+      manualIndoorRef.current = draft.manualIndoor;
+      const today = toDateISO(new Date());
+      setTargetDate(draft.targetDate >= today ? draft.targetDate : today);
+      setReady(true);
+      return;
+    }
+
     const last = loadLastSession<{ choices?: SessionChoices }>();
-    if (last?.choices?.travelTimeRange) {
-      setTravelTimeRange(normalizeTravelTimeRange(last.choices.travelTimeRange));
+    if (last?.choices) {
+      const c = last.choices;
+      if (c.moods?.length) setMoods(c.moods);
+      if (c.foodCategories?.length) {
+        setFoodCategories(normalizeFoodCategories(c.foodCategories));
+      }
+      if (c.duration) setDuration(c.duration);
+      if (c.budget) setBudget(c.budget);
+      if (c.transport) setTransport(c.transport);
+      if (c.travelTimeRange) {
+        setTravelTimeRange(normalizeTravelTimeRange(c.travelTimeRange));
+      }
+      const today = toDateISO(new Date());
+      const lastDate = resolveTargetDate(c);
+      if (lastDate > today) setTargetDate(lastDate);
     }
-    if (last?.choices?.transport) {
-      setTransport(last.choices.transport);
-    }
-    if (last?.choices?.foodCategories?.length) {
-      setFoodCategories(normalizeFoodCategories(last.choices.foodCategories));
-    }
+    setReady(true);
   }, []);
+
+  // 下書き保存（毎変更）
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      const draft: Draft = {
+        step,
+        moods,
+        foodCategories,
+        duration,
+        budget,
+        transport,
+        travelTimeRange,
+        preferIndoor,
+        manualIndoor: manualIndoorRef.current,
+        targetDate,
+        savedAt: new Date().toISOString(),
+      };
+      window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore
+    }
+  }, [
+    ready,
+    step,
+    moods,
+    foodCategories,
+    duration,
+    budget,
+    transport,
+    travelTimeRange,
+    preferIndoor,
+    targetDate,
+  ]);
+
+  // ブラウザ履歴と連動（iPhoneのエッジスワイプでステップだけ戻る）
+  useEffect(() => {
+    if (!ready) return;
+    window.history.replaceState({ wizardStep: step }, "");
+    function onPopState(e: PopStateEvent) {
+      const s = (e.state as { wizardStep?: number } | null)?.wizardStep;
+      if (typeof s === "number" && s >= 1 && s <= TOTAL_STEPS) {
+        setStep(s);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  function pushStep(next: number) {
+    window.history.pushState({ wizardStep: next }, "");
+    setStep(next);
+  }
+
+  // 天気到着時の屋内自動提案（対象日ごとに1回・手動選択があれば何もしない）
+  useEffect(() => {
+    if (!weather || weatherLoading || manualIndoorRef.current) return;
+    // 取得済み天気が別の日のもの（日付切替直後）なら、新しい予報を待つ
+    if (weather.dateISO && weather.dateISO !== targetDate) return;
+    if (autoAppliedForRef.current === targetDate) return;
+    autoAppliedForRef.current = targetDate;
+    setPreferIndoor(shouldPreferIndoor(weather));
+  }, [weather, weatherLoading, targetDate]);
 
   const familyValid = family.members.length > 0;
   const moodsValid = moods.length > 0;
@@ -73,17 +205,28 @@ export default function DecidePage() {
     !moods.includes("food") || foodCategories.length > 0;
 
   const nextDisabled = useMemo(() => {
+    if (isSubmitting) return true;
     if (step === 1) return !familyValid;
     if (step === 2) return !moodsValid || !foodCategoriesValid;
     return false;
+  }, [step, familyValid, moodsValid, foodCategoriesValid, isSubmitting]);
+
+  const nextDisabledReason = useMemo(() => {
+    if (step === 1 && !familyValid) return "誰と行くか1人以上えらんでください";
+    if (step === 2 && !moodsValid) return "気分を1つ以上えらんでください";
+    if (step === 2 && !foodCategoriesValid)
+      return "食べたいジャンルをえらんでください";
+    return undefined;
   }, [step, familyValid, moodsValid, foodCategoriesValid]);
 
   function goNext() {
     if (step < TOTAL_STEPS) {
       if (step === 1) saveFamily(family);
-      setStep(step + 1);
+      pushStep(step + 1);
       return;
     }
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     const session: SessionChoices = {
       family,
       moods,
@@ -93,13 +236,29 @@ export default function DecidePage() {
       transport,
       travelTimeRange: normalizeTravelTimeRange(travelTimeRange),
       preferIndoor,
+      targetDate,
     };
-    saveLastSession({ choices: session, weather });
+    const weatherToSave: WeatherSnapshot | null =
+      weather && (!weather.dateISO || weather.dateISO === targetDate) ? weather : null;
+    saveLastSession({ choices: session, weather: weatherToSave });
+    try {
+      window.sessionStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // ignore
+    }
     router.push("/results");
   }
 
   function goBack() {
-    if (step > 1) setStep(step - 1);
+    if (step > 1) {
+      window.history.back();
+    }
+  }
+
+  if (!ready) {
+    return (
+      <div className="px-6 pt-10 text-center text-muted text-sm">読み込み中…</div>
+    );
   }
 
   return (
@@ -112,6 +271,7 @@ export default function DecidePage() {
           subtitle="人数を増減してください（前回の構成を読み込んでいます）"
           onNext={goNext}
           nextDisabled={nextDisabled}
+          nextDisabledReason={nextDisabledReason}
         >
           <FamilyStep family={family} onChange={setFamily} />
         </StepShell>
@@ -130,6 +290,7 @@ export default function DecidePage() {
           onBack={goBack}
           onNext={goNext}
           nextDisabled={nextDisabled}
+          nextDisabledReason={nextDisabledReason}
         >
           <MoodStep
             selected={moods}
@@ -144,42 +305,34 @@ export default function DecidePage() {
         <StepShell
           step={3}
           total={TOTAL_STEPS}
-          title="時間と予算"
-          subtitle="今日の制約をサクッと"
+          title="いつ・どのくらい？"
+          subtitle="日付・時間・予算をサクッと"
           onBack={goBack}
           onNext={goNext}
+          nextDisabled={nextDisabled}
+          nextLabel={isSubmitting ? "プランを作成中…" : "プランを自動生成"}
         >
           <ConstraintsStep
+            targetDate={targetDate}
             duration={duration}
             budget={budget}
             transport={transport}
             travelTimeRange={travelTimeRange}
+            preferIndoor={preferIndoor}
+            weather={weather}
+            weatherLoading={weatherLoading}
+            weatherError={weatherError}
+            onRetryWeather={retry}
             onChange={(next) => {
+              if (next.targetDate) setTargetDate(next.targetDate);
               if (next.duration) setDuration(next.duration);
               if (next.budget) setBudget(next.budget);
               if (next.transport) setTransport(next.transport);
               if (next.travelTimeRange) setTravelTimeRange(next.travelTimeRange);
-            }}
-          />
-        </StepShell>
-      )}
-
-      {step === 4 && (
-        <StepShell
-          step={4}
-          total={TOTAL_STEPS}
-          title="今日の天気は？"
-          subtitle="自動で取得しています"
-          onBack={goBack}
-          onNext={goNext}
-          nextLabel="プランを自動生成"
-        >
-          <WeatherStep
-            home={home}
-            preferIndoor={preferIndoor}
-            onChange={({ preferIndoor: p, weather: w }) => {
-              setPreferIndoor(p);
-              setWeather(w);
+              if (typeof next.preferIndoor === "boolean") {
+                manualIndoorRef.current = true;
+                setPreferIndoor(next.preferIndoor);
+              }
             }}
           />
         </StepShell>
