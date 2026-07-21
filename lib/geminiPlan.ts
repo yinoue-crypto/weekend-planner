@@ -17,6 +17,7 @@ import {
   FOOD_CATEGORY_LABELS,
   MOOD_LABELS,
   PLAN_STOP_ROLE_LABELS,
+  normalizeTimeWindow,
 } from "./types";
 
 /** 最小コスト向け。必要なら GEMINI_MODEL で上書き */
@@ -122,8 +123,11 @@ function buildPrompt(input: {
     choices.foodCategories.length > 0
       ? choices.foodCategories.map((c) => FOOD_CATEGORY_LABELS[c]).join("、")
       : "なし";
-  const durationJa =
-    choices.duration === "full" ? "終日(10:00-18:00)" : "半日(10:00-15:30)";
+  const window = normalizeTimeWindow(choices.timeWindow, choices.duration);
+  const durationJa = `${window.startTime}-${window.endTime}`;
+  const destinationJa = choices.destination
+    ? ` / 行き先:${choices.destination.label}周辺`
+    : "";
 
   const candidates = [
     ...candidatePayload(
@@ -147,11 +151,11 @@ function buildPrompt(input: {
       ? `・前回使用id(${avoidInPrompt.join(",")})は他候補で組める限り使用禁止`
       : "";
 
-  return `家族向けお出かけプランナー。候補idのみ使用し${durationJa}コースをJSONで返す。
+  return `家族向けお出かけプランナー。候補idのみ使用し${durationJa}のコースをJSONで返す。
 
-条件: 拠点${home.label}(${home.lat},${home.lng}) / ${familyLabel(choices)} / 気分:${moods} / グルメ:${foods} / 予算:${budgetLabel(choices.budget)} / 移動:${transportLabel(choices.transport)} / 屋内希望:${choices.preferIndoor ? "Y" : "N"} / 天気:${weather ? `${weather.description} 降水${weather.precipitationProbability}% ${weather.temperatureC}C` : "不明"}${varietyHint ? ` / ${varietyHint}` : ""}
+条件: 拠点${home.label}(${home.lat},${home.lng})${destinationJa} / ${familyLabel(choices)} / 気分:${moods} / グルメ:${foods} / 予算:${budgetLabel(choices.budget)} / 移動:${transportLabel(choices.transport)} / 屋内希望:${choices.preferIndoor ? "Y" : "N"} / 天気:${weather ? `${weather.description} 降水${weather.precipitationProbability}% ${weather.temperatureC}C` : "不明"}${varietyHint ? ` / ${varietyHint}` : ""}
 
-ルール: placeIdは候補idのみ・重複禁止・半日2-3/終日3-4 stops・lunch枠は必ずp=foodの候補から1つ(foodが空ならlunch無し)・p=actをlunchに入れるの禁止・温泉希望ありなら最後の枠にp=onsen・roleはmorning|lunch|afternoon|evening・時刻はHH:MM形式・tip40字以内・移動が近い順を優先・架空スポット禁止${avoidRule}
+ルール: placeIdは候補idのみ・重複禁止・時間窓に収まる2-4 stops・時刻は${window.startTime}開始で${window.endTime}まで・11:30-14:00帯に掛かるならlunch枠は必ずp=foodの候補から1つ(foodが空ならlunch無し)・p=actをlunchに入れるの禁止・温泉希望ありなら最後の枠にp=onsen・roleはmorning|lunch|afternoon|evening・時刻はHH:MM形式・tip40字以内・移動が近い順を優先・架空スポット禁止${avoidRule}
 
 候補:${JSON.stringify(candidates)}
 

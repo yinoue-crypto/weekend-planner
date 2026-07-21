@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react";
 import Chip from "./Chip";
+import TimeWindowControls from "./TimeWindowControls";
 import TravelTimeRangeSlider from "./TravelTimeRangeSlider";
 import { formatTravelMinutes } from "@/lib/distance";
 import { shouldPreferIndoor } from "@/lib/weather";
 import type {
   Budget,
-  Duration,
+  DayTimeWindow,
   Transport,
   TravelTimeRange,
   WeatherSnapshot,
@@ -16,29 +17,26 @@ import { TRAVEL_TIME_LIMITS, formatTargetDateLabel, toDateISO } from "@/lib/type
 
 type Props = {
   targetDate: string;
-  duration: Duration;
+  timeWindow: DayTimeWindow;
   budget: Budget;
   transport: Transport;
   travelTimeRange: TravelTimeRange;
   preferIndoor: boolean;
+  /** 行き先名。あると移動時間を「行き先周辺の探索範囲」として表示 */
+  destinationLabel?: string | null;
   weather: WeatherSnapshot | null;
   weatherLoading: boolean;
   weatherError: string | null;
   onRetryWeather: () => void;
   onChange: (next: {
     targetDate?: string;
-    duration?: Duration;
+    timeWindow?: DayTimeWindow;
     budget?: Budget;
     transport?: Transport;
     travelTimeRange?: TravelTimeRange;
     preferIndoor?: boolean;
   }) => void;
 };
-
-const DURATION_OPTS: { value: Duration; label: string }[] = [
-  { value: "half", label: "半日（〜4時間）" },
-  { value: "full", label: "1日たっぷり" },
-];
 
 const BUDGET_OPTS: { value: Budget; label: string }[] = [
   { value: "free", label: "無料中心" },
@@ -81,11 +79,12 @@ function buildDateOptions(): string[] {
 
 export default function ConstraintsStep({
   targetDate,
-  duration,
+  timeWindow,
   budget,
   transport,
   travelTimeRange,
   preferIndoor,
+  destinationLabel = null,
   weather,
   weatherLoading,
   weatherError,
@@ -107,6 +106,8 @@ export default function ConstraintsStep({
       ? "制限なし"
       : `${travelTimeRange.minMinutes > 0 ? `${formatTravelMinutes(travelTimeRange.minMinutes)}〜` : "〜"}${formatTravelMinutes(travelTimeRange.maxMinutes)}`;
 
+  const weatherPlaceLabel = destinationLabel ?? "拠点周辺";
+
   return (
     <div className="space-y-8">
       <div>
@@ -125,10 +126,11 @@ export default function ConstraintsStep({
         <div className="mt-3 min-h-11 flex items-center">
           {weatherLoading ? (
             <p className="text-xs text-muted animate-[softPulse_1.6s_ease-in-out_infinite]">
-              {formatTargetDateLabel(targetDate)}の天気を確認中…
+              {weatherPlaceLabel}・{formatTargetDateLabel(targetDate)}の天気を確認中…
             </p>
           ) : weather ? (
             <p className="text-sm text-[var(--ink)]">
+              <span className="text-xs text-muted mr-2">{weatherPlaceLabel}</span>
               <span className="font-medium">{weather.description}</span>
               <span className="text-muted text-xs ml-2 tabular-nums">
                 {typeof weather.temperatureMinC === "number"
@@ -155,18 +157,11 @@ export default function ConstraintsStep({
       </div>
 
       <div>
-        <h2 className="text-xs tracking-wider text-muted mb-3">時間</h2>
-        <div className="grid grid-cols-2 gap-2.5">
-          {DURATION_OPTS.map((opt) => (
-            <Chip
-              key={opt.value}
-              selected={duration === opt.value}
-              onClick={() => onChange({ duration: opt.value })}
-            >
-              {opt.label}
-            </Chip>
-          ))}
-        </div>
+        <h2 className="text-xs tracking-wider text-muted mb-3">何時から何時まで？</h2>
+        <TimeWindowControls
+          value={timeWindow}
+          onChange={(timeWindow) => onChange({ timeWindow })}
+        />
       </div>
 
       <div>
@@ -201,7 +196,11 @@ export default function ConstraintsStep({
 
       <div>
         <div className="flex items-baseline justify-between mb-3">
-          <h2 className="text-xs tracking-wider text-muted">移動時間の上限</h2>
+          <h2 className="text-xs tracking-wider text-muted">
+            {destinationLabel
+              ? `${destinationLabel}周辺をどこまで探す？`
+              : "移動時間の上限"}
+          </h2>
           <span className="text-xs text-[var(--accent)] font-semibold tabular-nums">
             {rangeLabel}
           </span>

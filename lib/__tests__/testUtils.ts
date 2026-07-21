@@ -29,15 +29,23 @@ export function makePlace(over: Partial<Place> & { id: string }): Place {
 }
 
 export function makeChoices(over: Partial<SessionChoices> = {}): SessionChoices {
+  const duration = over.duration ?? "half";
   return {
     family: { members: [{ ageGroup: "adult" }] },
     moods: ["nature"],
     foodCategories: [],
-    duration: "half",
+    duration,
+    // duration に対応する時間窓（half=10-15時 / full=10-18時）
+    timeWindow:
+      over.timeWindow ??
+      (duration === "full"
+        ? { startTime: "10:00", endTime: "18:00" }
+        : { startTime: "10:00", endTime: "15:00" }),
     budget: "medium",
     transport: "car",
     travelTimeRange: { minMinutes: 0, maxMinutes: 120 },
     preferIndoor: false,
+    destination: null,
     ...over,
   };
 }

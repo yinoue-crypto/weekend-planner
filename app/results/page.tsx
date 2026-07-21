@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import DayPlanView from "@/components/DayPlanView";
 import PlaceCard from "@/components/PlaceCard";
+import { resolveSearchCenter } from "@/lib/destination";
 import { formatTravelMinutes } from "@/lib/distance";
 import { formatFoodCategoryLabels, isFoodVenue, sessionWantsFood } from "@/lib/food";
 import { isOnsenPlace } from "@/lib/onsen";
@@ -50,10 +51,13 @@ import type {
   WeatherSnapshot,
 } from "@/lib/types";
 import {
-  normalizeSessionChoices,
-  resolveTargetDate,
-  TRAVEL_TIME_LIMITS,
+  formatDurationHoursLabel,
   formatTargetDateLabel,
+  normalizeSessionChoices,
+  parseTimeToMinutes,
+  resolveTargetDate,
+  timeWindowDurationMinutes,
+  TRAVEL_TIME_LIMITS,
 } from "@/lib/types";
 
 type LastSession = {
@@ -151,16 +155,22 @@ export default function ResultsPage() {
     }
   }, [router]);
 
+  // スポット探索・天気・距離表示の中心。行き先未選択なら拠点
+  const searchCenter = useMemo(() => {
+    if (!home || !session) return null;
+    return resolveSearchCenter(home, session.choices.destination);
+  }, [home, session]);
+
   // 2) 天気の鮮度確認（古い/対象日違いなら再取得してから生成に進む）
   useEffect(() => {
-    if (!session || !home || weatherReady) return;
+    if (!session || !searchCenter || weatherReady) return;
     const targetDate = resolveTargetDate(session.choices);
     if (!weatherIsStale(session.weather, targetDate)) {
       setWeatherReady(true);
       return;
     }
     const ac = new AbortController();
-    fetchWeatherForDate(home.lat, home.lng, targetDate, ac.signal)
+    fetchWeatherForDate(searchCenter.lat, searchCenter.lng, targetDate, ac.signal)
       .then((w) => {
         if (ac.signal.aborted) return;
         setSession((s) => {
@@ -175,17 +185,17 @@ export default function ResultsPage() {
         if (!ac.signal.aborted) setWeatherReady(true);
       });
     return () => ac.abort();
-  }, [session, home, weatherReady]);
+  }, [session, searchCenter, weatherReady]);
 
   // 3) 周辺スポット取得（バンドルOSM近傍 + ライブOSM + Places補強）
   useEffect(() => {
-    if (!session || !home) return;
+    if (!session || !searchCenter) return;
     const controller = new AbortController();
     setApiPlaces(null);
 
     const qs = new URLSearchParams({
-      lat: String(home.lat),
-      lng: String(home.lng),
+      lat: String(searchCenter.lat),
+      lng: String(searchCenter.lng),
       maxMinutes: String(session.choices.travelTimeRange.maxMinutes),
       transport: session.choices.transport,
       // ランチ枠のため飲食店は常に取得する
@@ -231,11 +241,17 @@ export default function ResultsPage() {
     return () => controller.abort();
     // 意図的に choices の一部のみ依存（他の条件変更で再取得しない）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.choices.travelTimeRange.maxMinutes, session?.choices.transport, home]);
+  }, [
+    session?.choices.travelTimeRange.maxMinutes,
+    session?.choices.transport,
+    session?.choices.destination?.id,
+    searchCenter,
+  ]);
 
   // 4) 候補プールの構築（プラン生成とは分離。付帯データは ref の最新値を使う）
+  // 距離・移動時間のフィルタは探索中心（行き先 or 拠点）から測る
   useEffect(() => {
-    if (!session || !home || apiPlaces === null || !weatherReady) return;
+    if (!session || !searchCenter || apiPlaces === null || !weatherReady) return;
     const favoriteIds = new Set(favoritesRef.current.map((p) => p.id));
     const excludedIds = new Set(excludedRef.current.map((e) => e.placeId));
     const avoidIds =
@@ -249,14 +265,14 @@ export default function ResultsPage() {
         catalog,
         session.choices,
         session.weather,
-        home,
+        searchCenter,
         visitsRef.current,
         favoriteIds,
         excludedIds,
         { jitter: true, avoidIds },
       ),
     );
-  }, [session, home, apiPlaces, weatherReady, reshuffleKey]);
+  }, [session, searchCenter, apiPlaces, weatherReady, reshuffleKey]);
 
   // 5) プラン生成（スナップショット方式: この effect 以外でプランを作らない）
   useEffect(() => {
@@ -477,7 +493,14 @@ export default function ResultsPage() {
           }
         : stop,
     );
-    const recalced = recalcStopTimes(nextStops, home, session.choices.transport);
+    const windowStart =
+      parseTimeToMinutes(plan.choices.timeWindow?.startTime) ?? undefined;
+    const recalced = recalcStopTimes(
+      nextStops,
+      home,
+      session.choices.transport,
+      windowStart,
+    );
     persistPlan({
       ...plan,
       stops: recalced,
@@ -651,7 +674,14 @@ export default function ResultsPage() {
     ? formatFoodCategoryLabels(session.choices.foodCategories)
     : null;
 
-  const durationLabel = session.choices.duration === "full" ? "終日" : "半日";
+  const spanMinutes = session.choices.timeWindow
+    ? timeWindowDurationMinutes(session.choices.timeWindow)
+    : session.choices.duration === "full"
+      ? 8 * 60
+      : 5 * 60;
+  const durationLabel =
+    spanMinutes >= 7 * 60 ? "終日" : formatDurationHoursLabel(spanMinutes);
+  const destinationLabel = session.choices.destination?.label ?? null;
   const targetDate = resolveTargetDate(session.choices);
   const loadingCatalog = apiPlaces === null || !weatherReady || pools === null;
   const poolsEmpty =
@@ -673,14 +703,15 @@ export default function ResultsPage() {
           </Link>
         </div>
         <h1 className="mt-2 font-display text-[1.75rem] font-semibold text-[var(--ink)]">
-          {formatTargetDateLabel(targetDate)}のプラン
+          {formatTargetDateLabel(targetDate)}
+          {destinationLabel ? `・${destinationLabel}` : ""}のプラン
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           {loadingCatalog
             ? "周辺スポットを集めています…"
             : planLoading
               ? "プランを仕上げています…"
-              : `${durationLabel}コース`}
+              : `${session.choices.timeWindow ? `${session.choices.timeWindow.startTime}〜${session.choices.timeWindow.endTime} · ` : ""}${durationLabel}コース`}
           {session.weather ? ` · ${session.weather.description}` : ""}
           {travelFilterLabel ? ` · 移動${travelFilterLabel}` : ""}
           {foodFilterLabel ? ` · ${foodFilterLabel}` : ""}
@@ -770,7 +801,7 @@ export default function ResultsPage() {
                   scored={scored}
                   rank={i + 1}
                   favorited={favoriteIds.has(scored.place.id)}
-                  home={home}
+                  home={searchCenter}
                   transport={session.choices.transport}
                   onToggleFavorite={handleToggleFavorite}
                   onExclude={handleExclude}

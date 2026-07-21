@@ -86,11 +86,11 @@ export default function PlaceCard({
     km != null && transport ? estimateTravelMinutes(km, transport) : null;
 
   return (
-    <article className="surface-panel overflow-hidden">
+    <article className="surface-panel overflow-hidden transition-transform duration-200 active:scale-[0.99]">
       <div className="px-5 pt-5 pb-4">
         <div className="flex items-start gap-3">
           <div
-            className="shrink-0 w-8 pt-0.5 font-display text-lg tabular-nums text-[var(--accent)]"
+            className="shrink-0 flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] font-display text-sm font-semibold tabular-nums text-[var(--accent-deep)]"
             aria-hidden
           >
             {String(rank).padStart(2, "0")}

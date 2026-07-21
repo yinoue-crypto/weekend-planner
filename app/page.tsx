@@ -39,18 +39,23 @@ type LastSession = {
 };
 
 function summarizeChoices(choices: SessionChoices): string {
+  const destination = choices.destination?.label;
   const moods = choices.moods
     .slice(0, 2)
     .map((m) => MOOD_LABELS[m])
     .join("・");
-  const duration = choices.duration === "full" ? "1日" : "半日";
+  const time = choices.timeWindow
+    ? `${choices.timeWindow.startTime}〜${choices.timeWindow.endTime}`
+    : choices.duration === "full"
+      ? "1日"
+      : "半日";
   const transport =
     choices.transport === "train"
       ? "電車"
       : choices.transport === "walk"
         ? "徒歩"
         : "車";
-  return [moods, duration, transport].filter(Boolean).join(" / ");
+  return [destination, moods, time, transport].filter(Boolean).join(" / ");
 }
 
 function formatSyncedAgo(iso: string | null): string | null {

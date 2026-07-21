@@ -39,6 +39,8 @@ export function choicesSignature(choices: SessionChoices, home: HomeBase): strin
     m: [...c.moods].sort(),
     f: [...c.foodCategories].sort(),
     d: c.duration,
+    tw: c.timeWindow ?? null,
+    dest: c.destination?.id ?? null,
     b: c.budget,
     t: c.transport,
     r: c.travelTimeRange,

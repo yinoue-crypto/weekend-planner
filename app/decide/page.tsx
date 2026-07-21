@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import StepShell from "@/components/wizard/StepShell";
 import FamilyStep from "@/components/wizard/FamilyStep";
+import DestinationStep from "@/components/wizard/DestinationStep";
 import MoodStep from "@/components/wizard/MoodStep";
 import ConstraintsStep from "@/components/wizard/ConstraintsStep";
+import { resolveSearchCenter } from "@/lib/destination";
 import { useWeather } from "@/lib/useWeather";
 import { shouldPreferIndoor } from "@/lib/weather";
 import {
@@ -19,7 +21,8 @@ import {
 } from "@/lib/storage";
 import type {
   Budget,
-  Duration,
+  DayTimeWindow,
+  DestinationRegion,
   FamilyProfile,
   FoodCategory,
   HomeBase,
@@ -30,21 +33,27 @@ import type {
   WeatherSnapshot,
 } from "@/lib/types";
 import {
+  DEFAULT_DESTINATION_TRAVEL_RANGE,
+  DEFAULT_TIME_WINDOW,
   DEFAULT_TRAVEL_TIME_RANGE,
+  durationFromTimeWindow,
+  normalizeDestination,
   normalizeFoodCategories,
+  normalizeTimeWindow,
   normalizeTravelTimeRange,
   resolveTargetDate,
   toDateISO,
 } from "@/lib/types";
 
-const TOTAL_STEPS = 3;
+const TOTAL_STEPS = 4;
 const DRAFT_KEY = "weekend-planner/decide-draft";
 
 type Draft = {
   step: number;
+  destination: DestinationRegion | null;
   moods: Mood[];
   foodCategories: FoodCategory[];
-  duration: Duration;
+  timeWindow: DayTimeWindow;
   budget: Budget;
   transport: Transport;
   travelTimeRange: TravelTimeRange;
@@ -73,9 +82,10 @@ export default function DecidePage() {
   const [step, setStep] = useState(1);
   const [family, setFamily] = useState<FamilyProfile>(DEFAULT_FAMILY);
   const [home, setHome] = useState<HomeBase>(NAGOYA_DEFAULT);
+  const [destination, setDestination] = useState<DestinationRegion | null>(null);
   const [moods, setMoods] = useState<Mood[]>([]);
   const [foodCategories, setFoodCategories] = useState<FoodCategory[]>([]);
-  const [duration, setDuration] = useState<Duration>("half");
+  const [timeWindow, setTimeWindow] = useState<DayTimeWindow>(DEFAULT_TIME_WINDOW);
   const [budget, setBudget] = useState<Budget>("low");
   const [transport, setTransport] = useState<Transport>("car");
   const [travelTimeRange, setTravelTimeRange] = useState<TravelTimeRange>(
@@ -88,8 +98,13 @@ export default function DecidePage() {
   const manualIndoorRef = useRef(false);
   const autoAppliedForRef = useRef<string | null>(null);
 
+  // 行き先を選んでいるなら、その地域の天気を先読みする
+  const searchCenter = useMemo(
+    () => resolveSearchCenter(home, destination),
+    [home, destination],
+  );
   const { weather, loading: weatherLoading, error: weatherError, retry } = useWeather(
-    home,
+    searchCenter,
     targetDate,
   );
 
@@ -101,9 +116,10 @@ export default function DecidePage() {
     const draft = loadDraft();
     if (draft) {
       setStep(Math.min(Math.max(draft.step, 1), TOTAL_STEPS));
+      setDestination(normalizeDestination(draft.destination));
       setMoods(draft.moods);
       setFoodCategories(normalizeFoodCategories(draft.foodCategories));
-      setDuration(draft.duration);
+      setTimeWindow(normalizeTimeWindow(draft.timeWindow));
       setBudget(draft.budget);
       setTransport(draft.transport);
       setTravelTimeRange(normalizeTravelTimeRange(draft.travelTimeRange));
@@ -118,11 +134,12 @@ export default function DecidePage() {
     const last = loadLastSession<{ choices?: SessionChoices }>();
     if (last?.choices) {
       const c = last.choices;
+      setDestination(normalizeDestination(c.destination));
       if (c.moods?.length) setMoods(c.moods);
       if (c.foodCategories?.length) {
         setFoodCategories(normalizeFoodCategories(c.foodCategories));
       }
-      if (c.duration) setDuration(c.duration);
+      setTimeWindow(normalizeTimeWindow(c.timeWindow, c.duration));
       if (c.budget) setBudget(c.budget);
       if (c.transport) setTransport(c.transport);
       if (c.travelTimeRange) {
@@ -141,9 +158,10 @@ export default function DecidePage() {
     try {
       const draft: Draft = {
         step,
+        destination,
         moods,
         foodCategories,
-        duration,
+        timeWindow,
         budget,
         transport,
         travelTimeRange,
@@ -159,9 +177,10 @@ export default function DecidePage() {
   }, [
     ready,
     step,
+    destination,
     moods,
     foodCategories,
-    duration,
+    timeWindow,
     budget,
     transport,
     travelTimeRange,
@@ -199,6 +218,17 @@ export default function DecidePage() {
     setPreferIndoor(shouldPreferIndoor(weather));
   }, [weather, weatherLoading, targetDate]);
 
+  function handleDestinationChange(next: DestinationRegion | null) {
+    const changed = (next?.id ?? null) !== (destination?.id ?? null);
+    setDestination(next);
+    if (changed) {
+      // 行き先選択時は域内探索の既定(45分)、拠点周辺なら通常の既定(60分)に戻す
+      setTravelTimeRange(
+        next ? DEFAULT_DESTINATION_TRAVEL_RANGE : DEFAULT_TRAVEL_TIME_RANGE,
+      );
+    }
+  }
+
   const familyValid = family.members.length > 0;
   const moodsValid = moods.length > 0;
   const foodCategoriesValid =
@@ -207,14 +237,14 @@ export default function DecidePage() {
   const nextDisabled = useMemo(() => {
     if (isSubmitting) return true;
     if (step === 1) return !familyValid;
-    if (step === 2) return !moodsValid || !foodCategoriesValid;
+    if (step === 3) return !moodsValid || !foodCategoriesValid;
     return false;
   }, [step, familyValid, moodsValid, foodCategoriesValid, isSubmitting]);
 
   const nextDisabledReason = useMemo(() => {
     if (step === 1 && !familyValid) return "誰と行くか1人以上えらんでください";
-    if (step === 2 && !moodsValid) return "気分を1つ以上えらんでください";
-    if (step === 2 && !foodCategoriesValid)
+    if (step === 3 && !moodsValid) return "気分を1つ以上えらんでください";
+    if (step === 3 && !foodCategoriesValid)
       return "食べたいジャンルをえらんでください";
     return undefined;
   }, [step, familyValid, moodsValid, foodCategoriesValid]);
@@ -227,16 +257,19 @@ export default function DecidePage() {
     }
     if (isSubmitting) return;
     setIsSubmitting(true);
+    const normalizedWindow = normalizeTimeWindow(timeWindow);
     const session: SessionChoices = {
       family,
       moods,
       foodCategories: normalizeFoodCategories(foodCategories),
-      duration,
+      duration: durationFromTimeWindow(normalizedWindow),
+      timeWindow: normalizedWindow,
       budget,
       transport,
       travelTimeRange: normalizeTravelTimeRange(travelTimeRange),
       preferIndoor,
       targetDate,
+      destination: normalizeDestination(destination),
     };
     const weatherToSave: WeatherSnapshot | null =
       weather && (!weather.dateISO || weather.dateISO === targetDate) ? weather : null;
@@ -281,6 +314,19 @@ export default function DecidePage() {
         <StepShell
           step={2}
           total={TOTAL_STEPS}
+          title="どこへ行く？"
+          subtitle="行きたい地域を選ぶと、その周辺でコースを組み立てます"
+          onBack={goBack}
+          onNext={goNext}
+        >
+          <DestinationStep selected={destination} onChange={handleDestinationChange} />
+        </StepShell>
+      )}
+
+      {step === 3 && (
+        <StepShell
+          step={3}
+          total={TOTAL_STEPS}
           title="どんな気分？"
           subtitle={
             moods.includes("food")
@@ -301,9 +347,9 @@ export default function DecidePage() {
         </StepShell>
       )}
 
-      {step === 3 && (
+      {step === 4 && (
         <StepShell
-          step={3}
+          step={4}
           total={TOTAL_STEPS}
           title="いつ・どのくらい？"
           subtitle="日付・時間・予算をサクッと"
@@ -314,18 +360,19 @@ export default function DecidePage() {
         >
           <ConstraintsStep
             targetDate={targetDate}
-            duration={duration}
+            timeWindow={timeWindow}
             budget={budget}
             transport={transport}
             travelTimeRange={travelTimeRange}
             preferIndoor={preferIndoor}
+            destinationLabel={destination?.label ?? null}
             weather={weather}
             weatherLoading={weatherLoading}
             weatherError={weatherError}
             onRetryWeather={retry}
             onChange={(next) => {
               if (next.targetDate) setTargetDate(next.targetDate);
-              if (next.duration) setDuration(next.duration);
+              if (next.timeWindow) setTimeWindow(next.timeWindow);
               if (next.budget) setBudget(next.budget);
               if (next.transport) setTransport(next.transport);
               if (next.travelTimeRange) setTravelTimeRange(next.travelTimeRange);

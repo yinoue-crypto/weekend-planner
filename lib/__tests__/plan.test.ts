@@ -32,18 +32,34 @@ describe("buildDayPlan", () => {
     expect(plan.stops.map((s) => s.role)).toEqual(["morning", "afternoon"]);
     expect(plan.stops.some((s) => s.role === "lunch")).toBe(false);
     expect(plan.summary).toContain("ランチは道中");
-    // ランチ休憩60分ぶん空けて午後へ（10:00-12:00 → 13:00開始）
-    expect(plan.stops[1]!.startLabel).toBe("13:00");
+    // 10:00-12:30 の後、ランチ休憩60分ぶん空けて午後へ（13:30開始）
+    expect(plan.stops[1]!.startLabel).toBe("13:30");
   });
 
-  it("半日×非グルメはランチ枠なし（food プールがあっても使わない）", () => {
+  it("4時間以上でランチ帯に掛かる窓は、非グルメでも food プールからランチを挟む", () => {
     const plan = buildDayPlan(
       pools([A1, A2], [F1]),
       makeChoices({ duration: "half", moods: ["nature"] }),
       null,
       HOME,
     );
-    expect(plan.stops.map((s) => s.role)).toEqual(["morning", "afternoon"]);
+    expect(plan.stops.map((s) => s.role)).toEqual(["morning", "lunch", "afternoon"]);
+    const lunch = plan.stops.find((s) => s.role === "lunch")!;
+    expect(lunch.place.id).toBe("f1");
+  });
+
+  it("短い窓（3時間・非グルメ）はランチ枠なし", () => {
+    const plan = buildDayPlan(
+      pools([A1, A2], [F1]),
+      makeChoices({
+        duration: "half",
+        moods: ["nature"],
+        timeWindow: { startTime: "13:00", endTime: "16:00" },
+      }),
+      null,
+      HOME,
+    );
+    expect(plan.stops.some((s) => s.role === "lunch")).toBe(false);
     expect(plan.stops.every((s) => s.place.id !== "f1")).toBe(true);
   });
 
@@ -69,28 +85,30 @@ describe("buildDayPlan", () => {
     expect(plan.stops.at(-1)!.place.id).toBe("s1");
   });
 
-  it("温泉気分の半日プランは午後枠が onsen プールから選ばれる", () => {
+  it("温泉気分の半日プランは締め枠が onsen プールから選ばれる", () => {
     const plan = buildDayPlan(
       pools([A1, A2], [], [S1]),
       makeChoices({ duration: "half", moods: ["onsen"] }),
       null,
       HOME,
     );
-    expect(plan.stops.map((s) => s.role)).toEqual(["morning", "afternoon"]);
-    expect(plan.stops.at(-1)!.place.id).toBe("s1");
+    expect(plan.stops.length).toBeGreaterThanOrEqual(2);
+    const last = plan.stops.at(-1)!;
+    expect(last.place.id).toBe("s1");
+    expect(last.role).toBe("evening");
   });
 
-  it("時刻は10:00開始で前の終了+移動時間を積み上げる（HH:MM形式）", () => {
+  it("時刻は窓の開始時刻起点で前の終了+移動時間を積み上げる（HH:MM形式）", () => {
     const plan = buildDayPlan(pools([A1, A2], [F1]), makeChoices({ duration: "full" }), null, HOME);
     for (const stop of plan.stops) {
       expect(stop.startLabel).toMatch(HHMM);
       expect(stop.endLabel).toMatch(HHMM);
     }
-    // 移動0分: morning 10:00-12:00 / lunch 12:00-13:10 / afternoon 13:10-15:30
+    // 移動0分・10-18時窓: morning 10:00-12:30 / lunch 12:30-13:40 / afternoon 13:40-16:10
     expect(plan.stops.map((s) => [s.startLabel, s.endLabel])).toEqual([
-      ["10:00", "12:00"],
-      ["12:00", "13:10"],
-      ["13:10", "15:30"],
+      ["10:00", "12:30"],
+      ["12:30", "13:40"],
+      ["13:40", "16:10"],
     ]);
     expect(plan.stops.map((s) => s.travelFromPreviousMinutes)).toEqual([0, 0, 0]);
   });

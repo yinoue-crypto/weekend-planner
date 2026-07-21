@@ -18,7 +18,7 @@
 weekend-planner/
 ├── app/
 │   ├── page.tsx               # ホーム（つづきから/前回条件/週末天気/同期状態）
-│   ├── decide/page.tsx        # 3ステップウィザード（下書き保存・履歴連動）
+│   ├── decide/page.tsx        # 4ステップウィザード（誰と→行き先→気分→いつ・どのくらい）
 │   ├── results/page.tsx       # プラン結果（スナップショット方式・差し替え・共有）
 │   ├── p/[id]/page.tsx        # 共有プラン（server component・OGP対応）
 │   ├── favorites/ excluded/ settings/
@@ -29,9 +29,10 @@ weekend-planner/
 │   ├── WeatherBanner.tsx      # ホームの今日+土日予報
 │   └── wizard/                # StepShell / FamilyStep / MoodStep / ConstraintsStep（天気・日付込み）
 ├── lib/
-│   ├── types.ts               # ★ 全データ型（SessionChoices.targetDate / CandidatePools 等）
+│   ├── types.ts               # ★ 全データ型（targetDate / DayTimeWindow / DestinationRegion / CandidatePools）
+│   ├── destination.ts         # 行き先 → 探索中心（resolveSearchCenter）
 │   ├── scoring.ts             # rankCandidatePools: activities/food/onsen の3プール型ランキング
-│   ├── plan.ts                # buildDayPlan(pools) + recalcStopTimes（分ベースの時刻積み上げ）
+│   ├── plan.ts                # buildDayPlan(pools): 時間窓からスロット分割+時刻積み上げ
 │   ├── geminiPlan.ts          # Gemini洗練（プール渡し・10秒タイムアウト・HH:MM検証）
 │   ├── places.ts              # クライアント用: 厳選シードのみ（OSMシードは含めない！）
 │   ├── placesServer.ts        # サーバ専用: バンドルOSMシード（600KB）はここだけが import
@@ -71,6 +72,8 @@ weekend-planner/
 | スコアの重み・プール分け | `lib/scoring.ts` の `scorePlace` / `poolOf` |
 | プラン組み立て・滞在時間 | `lib/plan.ts` の `buildDayPlan` / `STAY_MINUTES` |
 | ウィザードのステップ | `app/decide/page.tsx` + `components/wizard/` |
+| 行きたい地域の追加 | `lib/types.ts` の `DESTINATION_PRESETS` + `DestinationStep.tsx` |
+| かけたい時間・開始終了 | `lib/types.ts` の `DayTimeWindow` + `TimeWindowControls.tsx` / スロット分割は `lib/plan.ts` の `buildSlotsForWindow` |
 | 気分カテゴリの追加 | `lib/types.ts` の `Mood` + `MOOD_LABELS` + `MoodStep.tsx` |
 | 天気判定の閾値 | `lib/weather.ts` の `shouldPreferIndoor` |
 | 同期のマージ規則 | `lib/syncPayload.ts` |

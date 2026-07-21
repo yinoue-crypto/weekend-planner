@@ -1,6 +1,6 @@
 // GENERATED FILE — DO NOT EDIT.
 // Built from public/sw.template.js by scripts/stamp-sw.mjs (runs before `next build`).
-// Build ID: v1784558789525
+// Build ID: v1784592597462
 // 週末ナビ service worker.
 // Source of truth: public/sw.template.js — at build time scripts/stamp-sw.mjs
 // stamps the cache-name build id and writes the result to public/sw.js.
@@ -10,7 +10,7 @@
 // - immutable static assets (/_next/static/, /icons/, /manifest.json, fonts): cache-first
 // - navigations: network-first, offline fallback to cached page, then "/"
 // - other same-origin GETs: network-first (cache only res.ok)
-const CACHE = "weekend-planner-v1784558789525";
+const CACHE = "weekend-planner-v1784592597462";
 const PRECACHE = [
   "/",
   "/manifest.json",
